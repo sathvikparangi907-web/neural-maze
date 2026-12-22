@@ -221,3 +221,12 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Neural Maze
+data/*.h5
+checkpoints/
+wandb/
+outputs/*
+!outputs/eval/
+outputs/eval/*
+!outputs/eval/results.csv
