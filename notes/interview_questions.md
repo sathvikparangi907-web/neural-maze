@@ -47,3 +47,18 @@ In training the model sees perfect past frames, but in play it sees its own
 slightly wrong ones. Adding noise to the context during training teaches it to
 correct imperfect frames instead of copying their errors, which reduces drift.
 The noise level is also given to the network, so it knows how much to trust them.
+
+## Raycasting (steps 2.1 and 2.2)
+
+**How does a raycaster make a flat map look 3D?**
+It sends one ray per screen column and draws a vertical stripe where the ray hits
+a wall. Height is 64 divided by the distance, so near walls look taller.
+
+**Why use DDA instead of moving along the ray in small steps?**
+DDA jumps from one grid line to the next, so it gives the exact distance and
+can't miss a wall corner. Small steps are slower and can skip corners.
+
+**Why use perpendicular distance?**
+Rays at the edge of the view travel further to the same flat wall. Using their
+full length would make the wall look curved (fisheye). The perpendicular distance
+is the same for every ray that hits a wall you face straight on, so it looks flat.
