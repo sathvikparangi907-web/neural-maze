@@ -1,0 +1,2 @@
+- 2026-12-24, step 1.4 (DDPM part), did: built a 1.6M-parameter U-Net, trained DDPM on MNIST for 10,000 steps (about 18 min), sampled digits, then added digit labels.
+- 2026-12-24, step 1.4 (DDPM part), learned: adding a label vector to the noise-level vector is enough to choose the digit (nearly all requested 7s and 3s came out right; loss 0.0224 -> 0.0217), but 1,000 network calls per image is far too slow for a game.
