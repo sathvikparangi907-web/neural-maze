@@ -1,0 +1,49 @@
+# Interview questions
+
+Short answers to say out loud. New questions go under their topic.
+
+## Diffusion (step 1.4, MNIST)
+
+**Why use EDM instead of DDPM?**
+Speed. On MNIST, EDM gave readable digits in 10 network calls; our DDPM sampler
+uses 1,000. A real-time game needs very few calls per frame.
+
+**What does preconditioning do?**
+It scales the network's input and output so they stay a similar size at every
+noise level. It also mixes in the noisy input, so an almost clean image passes
+through nearly unchanged.
+
+**How does the model know which digit to draw?**
+Each digit has a learned vector, which is added to the noise-level vector. The
+result scales and shifts the features in every block. The maze model will take
+the player's action the same way.
+
+## World Models (2018)
+
+**Why does the car drive better with the memory h than with z alone?**
+z only describes the current frame. h also carries what has been happening and
+what the model expects next, such as speed and an upcoming turn, so the
+controller can act early instead of only reacting.
+
+**Why did a more random dream produce a better agent in the real game?**
+The dream has mistakes that an agent can exploit. Randomness makes those tricks
+unreliable, so the agent has to learn behaviour that also works in the real game.
+Too much randomness makes the dream impossible to learn from.
+
+## DIAMOND (2024)
+
+**Why does drift matter more in a world model than in an image generator?**
+A world model feeds its own output back in, so small errors build up frame after
+frame. An image generator makes each image once, so its errors stay in that image.
+
+**Why can one sampling step give a blurry frame?**
+When several futures are possible, one step gives roughly their average, which
+looks blurry. More steps let the model commit to one.
+
+## GameNGen (2024)
+
+**Why does GameNGen add noise to the context frames?**
+In training the model sees perfect past frames, but in play it sees its own
+slightly wrong ones. Adding noise to the context during training teaches it to
+correct imperfect frames instead of copying their errors, which reduces drift.
+The noise level is also given to the network, so it knows how much to trust them.

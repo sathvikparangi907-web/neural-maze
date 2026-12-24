@@ -1,2 +1,4 @@
 - 2026-12-24, step 1.4 (DDPM part), did: built a 1.6M-parameter U-Net, trained DDPM on MNIST for 10,000 steps (about 18 min), sampled digits, then added digit labels.
 - 2026-12-24, step 1.4 (DDPM part), learned: adding a label vector to the noise-level vector is enough to choose the digit (nearly all requested 7s and 3s came out right; loss 0.0224 -> 0.0217), but 1,000 network calls per image is far too slow for a game.
+- 2026-12-24, step 1.4 (EDM part), did: trained the same U-Net with EDM preconditioning, log-normal sigmas and the EDM loss weight for 10,000 steps, then sampled with a Karras schedule and an Euler sampler at 4, 10 and 50 steps.
+- 2026-12-24, step 1.4 (EDM part), learned: 10 steps (42 ms for 10 images) look close to 50 steps (224 ms), while 4 steps (18 ms) are smudged; badly formed digits stay bad with more steps. MNIST's std is 0.616, so sigma_data=0.5 is close enough.

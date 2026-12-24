@@ -102,4 +102,4 @@ LOG.md
 - Every model must first overfit 1,000 samples on the laptop before scaling
 - One change per experiment; fix seeds; save images/GIFs constantly
 
-Current phase: Week 1-2 (setup). Next coding task: game/maps.py and game/maze_env.py
+Current phase: Week 2-4: game and data. Next coding task: game/maps.py and game/maze_env.py
