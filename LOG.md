@@ -6,3 +6,5 @@
 - 2026-12-24, steps 2.1-2.2, learned: perpendicular distance alone is not enough for straight walls; the rays must also be evenly spaced on a flat screen, not at equal angles.
 - 2026-12-24, steps 2.3-2.5, did: added the 5 actions, collisions with wall sliding, the exit and the 2,000-step limit, a fast NumPy renderer, and a playable Pygame window with a minimap.
 - 2026-12-24, steps 2.3-2.5, learned: the simple renderer already ran at about 4,400 fps on one core; moving all 64 rays together in NumPy gives about 7,900 with identical pictures, so Numba is not needed.
+- 2026-12-24, step 2.5 (feel), did: halved the turn from 9 to 4.5 degrees per step (80 turns per circle) through one constant, TURN_DEGREES.
+- 2026-12-24, step 2.5 (feel), learned: turning felt too fast because of the step size, not the loop; the game was already at 19.9 steps per second with one turn per step.

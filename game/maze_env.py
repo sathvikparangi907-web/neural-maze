@@ -21,7 +21,8 @@ CEILING, FLOOR_COLOUR = (60, 60, 75), (115, 105, 95)
 
 NONE, FORWARD, BACK, LEFT, RIGHT = range(5)
 STEP_SIZE = 0.12          # cells per step
-TURNS_PER_CIRCLE = 40     # so one turn is 9 degrees
+TURN_DEGREES = 4.5        # per step; must divide 360 evenly
+TURNS_PER_CIRCLE = round(360 / TURN_DEGREES)
 MARGIN = 0.2              # closest the player can get to a wall
 MAX_STEPS = 2000
 
@@ -136,7 +137,7 @@ class MazeEnv:
         if self._hits_wall(x, y):
             raise ValueError(f"start position ({x}, {y}) is inside or too close to a wall")
         self.x, self.y, self.start_angle = x, y, angle
-        self.turns = 0  # counting whole turns means 40 of them give exactly the same angle
+        self.turns = 0  # counting whole turns means a full circle gives exactly the same angle
         self.steps = 0
         return render_fast(self.grid, self.x, self.y, self.angle)
 

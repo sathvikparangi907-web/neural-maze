@@ -5,7 +5,7 @@ import pytest
 
 from game.maps import EXIT, FLOOR, MAZE, START, parse_map
 from game.maze_env import (BACK, FORWARD, LEFT, MARGIN, MAX_STEPS, NONE, RIGHT, STEP_SIZE,
-                           MazeEnv, render, render_fast)
+                           TURN_DEGREES, TURNS_PER_CIRCLE, MazeEnv, render, render_fast)
 from tests.poses import POSES
 
 ROOM = parse_map(["11111", "1...2", "1...2", "1...2", "33333"])
@@ -22,6 +22,10 @@ def random_poses(count, seed=0):
 
 
 # --- actions ---
+
+def test_speeds_match_the_spec():
+    assert (TURN_DEGREES, TURNS_PER_CIRCLE, STEP_SIZE) == (4.5, 80, 0.12)
+
 
 def test_reset_goes_to_the_start_and_returns_a_frame():
     env = MazeEnv()
@@ -48,21 +52,21 @@ def test_none_changes_nothing():
     assert (env.x, env.y, env.angle) == (2.0, 2.5, 1.0)
 
 
-def test_left_and_right_turn_9_degrees_the_correct_way():
+def test_left_and_right_turn_the_correct_way():
     env = MazeEnv(ROOM)
     env.reset((2.5, 2.5, 1.0))
     env.step(RIGHT)
-    assert env.angle == pytest.approx(1.0 + math.radians(9))
+    assert env.angle == pytest.approx(1.0 + math.radians(TURN_DEGREES))
     env.step(LEFT)
     env.step(LEFT)
-    assert env.angle == pytest.approx(1.0 - math.radians(9))
+    assert env.angle == pytest.approx(1.0 - math.radians(TURN_DEGREES))
 
 
 @pytest.mark.parametrize("turn", [LEFT, RIGHT])
-def test_40_turns_come_back_to_the_same_angle_and_picture(turn):
+def test_a_full_circle_comes_back_to_the_same_angle_and_picture(turn):
     env = MazeEnv(ROOM)
     first = env.reset((2.5, 2.5, 0.7))
-    for _ in range(40):
+    for _ in range(TURNS_PER_CIRCLE):
         frame, _ = env.step(turn)
     assert env.angle == pytest.approx(0.7, abs=1e-12)
     assert np.array_equal(frame, first)

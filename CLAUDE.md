@@ -21,7 +21,7 @@ Everything else is a bonus.
   PERPENDICULAR distance (no fisheye), wall height = 64 / dist,
   distance shading 1/(1+0.15*dist), N/S faces x0.7, flat ceiling/floor colours
 - Actions (5, discrete): 0 none, 1 forward 0.12 cells, 2 back 0.12,
-  3 turn left 9 deg, 4 turn right 9 deg (40 turns = 360 deg)
+  3 turn left 4.5 deg, 4 turn right 4.5 deg (80 turns = 360 deg)
 - Collision: check x and y separately with 0.2 margin (slide along walls)
 - Exit cell -> episode done, reset. Max 2000 steps per episode. Runs at 20 Hz.
 - Must be headless, NumPy-vectorised (Numba if needed), > 2000 FPS on one core

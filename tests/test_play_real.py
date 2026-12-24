@@ -1,4 +1,5 @@
 import os
+import time
 
 os.environ["SDL_VIDEODRIVER"] = "dummy"  # no window needed
 
@@ -6,6 +7,7 @@ import numpy as np
 import pygame
 import pytest
 
+from game import play_real
 from game.maze_env import BACK, FORWARD, LEFT, NONE, RIGHT, MazeEnv, render
 from game.play_real import MINIMAP, WINDOW, choose_action, draw
 
@@ -30,3 +32,21 @@ def test_minimap_is_in_the_window_but_never_in_the_frame():
     rows, cols = np.nonzero(differs)
     assert differs.any()
     assert MINIMAP.collidepoint(cols.min(), rows.min()) and MINIMAP.collidepoint(cols.max(), rows.max())
+
+
+def test_game_runs_at_20_steps_per_second_and_a_held_key_turns_once_per_step(monkeypatch):
+    calls = []
+
+    def spy(screen, env, frame):
+        calls.append((time.perf_counter(), env.steps, env.turns))
+        if len(calls) == 1:  # press D once and never release it
+            pygame.event.post(pygame.event.Event(pygame.KEYDOWN, key=pygame.K_d))
+        if len(calls) == 32:
+            pygame.event.post(pygame.event.Event(pygame.QUIT))
+
+    monkeypatch.setattr(play_real, "draw", spy)
+    play_real.main()
+    (t0, s0, turns0), (t1, s1, turns1) = calls[1], calls[31]
+    assert s1 - s0 == 30 and turns1 - turns0 == 30
+    print(f"{(s1 - s0) / (t1 - t0):.2f} steps per second")
+    assert (s1 - s0) / (t1 - t0) == pytest.approx(20, abs=1)
