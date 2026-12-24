@@ -77,3 +77,20 @@ steps. On one core it went from about 4,400 to 7,900 frames per second.
 **How do you know the fast renderer is correct?**
 The simple version is kept as a reference. A test draws 100 random positions, plus
 some straight along the grid, with both and requires every pixel to be identical.
+
+## Bots and data (steps 2.6 to 2.8)
+
+**How do you know each action is matched to the right frame?**
+A test restarts the game from each episode's saved starting state, replays the
+saved actions and requires every frame to be identical. A second test shifts the
+actions by one step and checks that the replay no longer matches.
+
+**Why not just record random play?**
+Random play wanders around one area, so many places would be rare and the model
+would draw them badly. Explorer, spinner and exit-seeking bots add long walks,
+full turns and the exit.
+
+**How did you make sure the whole maze is covered?**
+I measured the share of frames in each cell. With random targets only 48 of 67
+cells reached 1%. Starting episodes at, and sending bots to, the least visited
+cells brought all 67 above 1%.

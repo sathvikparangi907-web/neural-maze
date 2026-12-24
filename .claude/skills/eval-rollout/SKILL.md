@@ -11,7 +11,8 @@ disable-model-invocation: true
    index, real vs neural with the same actions. Save the full curves to
    outputs/eval/<checkpoint name>_curves.csv.
 3. Run eval/logic_tests.py: 360 spin, U-turn and back, wall collision, landmark
-   colour, exit; 20 start poses each. Do not change the pass thresholds: results
+   colour, exit (passes if the all-pink frame appears, not if the game resets);
+   20 start poses each. Do not change the pass thresholds: results
    are only comparable while they stay fixed.
 4. Append one row to outputs/eval/results.csv (create it with a header if
    missing; never edit or delete existing rows). Columns: date, git_commit,

@@ -23,13 +23,15 @@ Everything else is a bonus.
 - Actions (5, discrete): 0 none, 1 forward 0.12 cells, 2 back 0.12,
   3 turn left 4.5 deg, 4 turn right 4.5 deg (80 turns = 360 deg)
 - Collision: check x and y separately with 0.2 margin (slide along walls)
-- Exit cell -> episode done, reset. Max 2000 steps per episode. Runs at 20 Hz.
+- Exit cell -> episode done; that last frame is entirely the exit colour (pink).
+  Max 2000 steps per episode. Runs at 20 Hz.
 - Must be headless, NumPy-vectorised (Numba if needed), > 2000 FPS on one core
 
 ## Data
-- Bots: sticky random (25%), BFS explorer (45%), spinner doing 360s (15%),
-  exit seeker (15%); every bot takes a random action with p=0.1
-- Random start positions and angles
+- Bots (share of frames): sticky random (38%), BFS explorer (32%), spinner doing
+  360s (15%), exit seeker (15%); every bot takes a random action with p=0.1
+- Random start positions and angles; starts and explorer targets are the least
+  visited cells so far. Recorded episodes are at most 600 steps.
 - HDF5: frames (N,64,64,3) uint8 lzf chunked by 256; actions (N,) int8
   (action taken after frame i, -1 on last frame); episode_starts (E,);
   state (N,3) float32 x,y,angle (evaluation only, never a model input)
@@ -62,7 +64,8 @@ Speed-ups in order: fewer steps, fp16/bf16 autocast, torch.compile
 - Drift: PSNR + LPIPS vs rollout length (frames 10..500), 100 test episodes,
   with vs without context noise, vs baseline
 - Logic/memory tests (real vs neural with same action script):
-  360 spin, U-turn and back, wall collision, landmark colour, exit
+  360 spin, U-turn and back, wall collision, landmark colour,
+  exit (the all-pink frame appears; do not test for a reset)
 - Ablations: context noise on/off; context 4/8/16 or strided
   (t, t-1, t-2, t-4, t-8, t-16); sampling steps 1/2/4/8; diffusion vs baseline;
   random-only vs full bot mix
@@ -72,9 +75,9 @@ Speed-ups in order: fewer steps, fp16/bf16 autocast, torch.compile
 ## Repo layout
 ```
 game/     maze_env.py, maps.py, play_real.py
-data/     bots.py, collect.py, merge.py, inspect_data.py
+data/     bots.py, collect.py, merge.py, inspect_data.py, verify.py
 model/    dataset.py, baseline.py, unet.py, edm.py
-train.py, sample.py, play_neural.py
+train.py, sample.py, play_neural.py, watch_bot.py
 eval/     replay.py, metrics.py, logic_tests.py
 configs/  (YAML per experiment)
 notebooks/kaggle_train.ipynb
@@ -102,4 +105,4 @@ LOG.md
 - Every model must first overfit 1,000 samples on the laptop before scaling
 - One change per experiment; fix seeds; save images/GIFs constantly
 
-Current phase: Week 2-4: game and data. Next coding task: data/bots.py (step 2.6)
+Current phase: Week 2-4: game and data. Next task: the full 500k-frame dataset and data/splits.json (step 2.9)

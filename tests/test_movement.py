@@ -3,7 +3,7 @@ import math
 import numpy as np
 import pytest
 
-from game.maps import EXIT, FLOOR, MAZE, START, parse_map
+from game.maps import COLOURS, EXIT, FLOOR, MAZE, START, parse_map
 from game.maze_env import (BACK, FORWARD, LEFT, MARGIN, MAX_STEPS, NONE, RIGHT, STEP_SIZE,
                            TURN_DEGREES, TURNS_PER_CIRCLE, MazeEnv, render, render_fast)
 from tests.poses import POSES
@@ -119,6 +119,24 @@ def test_reaching_the_exit_ends_the_episode():
     done = [env.step(FORWARD)[1] for _ in range(5)]
     assert done == [False, False, False, False, True]  # crosses x = 3 on the 5th step
     assert env.at_exit
+
+
+def test_the_final_frame_at_the_exit_is_entirely_the_exit_colour():
+    env = MazeEnv(EXIT_HALL)
+    frame, done = env.reset((2.5, 1.5, 0.0)), False
+    while not done:
+        assert (frame != COLOURS[EXIT]).any()  # not before the player is inside
+        frame, done = env.step(FORWARD)
+    assert (frame == COLOURS[EXIT]).all()
+
+
+@pytest.mark.parametrize("draw", [render, render_fast])
+def test_both_renderers_fill_the_screen_inside_the_exit(draw):
+    row, col = np.argwhere(MAZE == EXIT)[0]
+    for angle in (0.0, 1.0, 4.0):
+        frame = draw(MAZE, col + 0.3, row + 0.6, angle)
+        assert frame.shape == (64, 64, 3) and frame.dtype == np.uint8
+        assert (frame == COLOURS[EXIT]).all()
 
 
 def test_episode_stops_after_2000_steps_and_reset_starts_a_new_one():

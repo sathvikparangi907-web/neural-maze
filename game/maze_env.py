@@ -59,6 +59,9 @@ def cast_ray(grid, x, y, angle):
 def render(grid, x, y, angle):
     """Draw the view from (x, y) looking along angle, one ray per screen column."""
     frame = np.empty((SIZE, SIZE, 3), dtype=np.uint8)
+    if grid[int(y), int(x)] == EXIT:  # the last frame of a won episode is all exit colour
+        frame[:] = COLOURS[EXIT]
+        return frame
     frame[: SIZE // 2] = CEILING
     frame[SIZE // 2 :] = FLOOR_COLOUR
     for column in range(SIZE):
@@ -91,6 +94,8 @@ for _wall, _colour in COLOURS.items():
 
 def render_fast(grid, x, y, angle):
     """Same picture as render(), but every line works on all 64 rays together."""
+    if grid[int(y), int(x)] == EXIT:
+        return np.full((SIZE, SIZE, 3), COLOURS[EXIT], dtype=np.uint8)
     dx = np.array([math.cos(angle + o) or 1e-12 for o in OFFSETS])
     dy = np.array([math.sin(angle + o) or 1e-12 for o in OFFSETS])
     col, row, width = int(x), int(y), grid.shape[1]
