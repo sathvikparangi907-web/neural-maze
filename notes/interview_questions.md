@@ -94,3 +94,17 @@ full turns and the exit.
 I measured the share of frames in each cell. With random targets only 48 of 67
 cells reached 1%. Starting episodes at, and sending bots to, the least visited
 cells brought all 67 above 1%.
+
+## Full dataset (step 2.9)
+
+**Why split by episode and not by frame?**
+Neighbouring frames are almost identical. Splitting by frame would put near copies
+of training frames in the test set, so the test score would look too good.
+
+**How do you know the 500,000 frames are correct?**
+Every episode was replayed in the game from its saved start and actions, and every
+frame matched exactly. No two episodes have the same start and actions.
+
+**How can 500,000 frames fit in 265 MB?**
+Uncompressed they are about 6 GB. The pictures are large areas of flat colour, so
+the fast lossless LZF compression shrinks them about 23 times.

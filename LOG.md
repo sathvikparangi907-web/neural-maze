@@ -10,3 +10,5 @@
 - 2026-12-24, step 2.5 (feel), learned: turning felt too fast because of the step size, not the loop; the game was already at 19.9 steps per second with one turn per step.
 - 2026-12-24, steps 2.6-2.8, did: wrote 4 bots, a bot viewer, an HDF5 recorder with workers and merging, a coverage report and a replay check, and recorded 50,000 frames. The last frame at the exit is now all pink.
 - 2026-12-24, steps 2.6-2.8, learned: with random targets only 48 of 67 cells reached 1% of frames; sending bots to the least visited cells fixed all 67. "None" and "back" needed more sticky random play (25% -> 38%).
+- 2026-12-24, step 2.9, did: recorded the full dataset (500,000 frames, 1,146 episodes, 265 MB) with 4 workers in 50 seconds, replayed all of it, and split it by episode into 1,032 train, 57 val and 57 test.
+- 2026-12-24, step 2.9, learned: every frame replays exactly and no episode is duplicated, but only 31 test episodes are longer than 500 frames, so the 100-episode drift test (step 4.2) needs its own recording.

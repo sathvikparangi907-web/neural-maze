@@ -75,7 +75,8 @@ Speed-ups in order: fewer steps, fp16/bf16 autocast, torch.compile
 ## Repo layout
 ```
 game/     maze_env.py, maps.py, play_real.py
-data/     bots.py, collect.py, merge.py, inspect_data.py, verify.py
+data/     bots.py, collect.py, merge.py, inspect_data.py, verify.py,
+          split.py, splits.json (maze_500k.h5 is not in git)
 model/    dataset.py, baseline.py, unet.py, edm.py
 train.py, sample.py, play_neural.py, watch_bot.py
 eval/     replay.py, metrics.py, logic_tests.py
@@ -105,4 +106,4 @@ LOG.md
 - Every model must first overfit 1,000 samples on the laptop before scaling
 - One change per experiment; fix seeds; save images/GIFs constantly
 
-Current phase: Week 2-4: game and data. Next task: the full 500k-frame dataset and data/splits.json (step 2.9)
+Current phase: Week 4-8: baseline and diffusion model. Next coding task: model/dataset.py (step 3.1)
