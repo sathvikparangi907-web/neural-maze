@@ -4,3 +4,5 @@
 - 2026-12-24, step 1.4 (EDM part), learned: 10 steps (42 ms for 10 images) look close to 50 steps (224 ms), while 4 steps (18 ms) are smudged; badly formed digits stay bad with more steps. MNIST's std is 0.616, so sigma_data=0.5 is close enough.
 - 2026-12-24, steps 2.1-2.2, did: built the 12x12 maze (two rooms, corridors, one dead end, one exit) and a simple raycaster that draws 64x64 frames, and compared 4 views with the top-down map.
 - 2026-12-24, steps 2.1-2.2, learned: perpendicular distance alone is not enough for straight walls; the rays must also be evenly spaced on a flat screen, not at equal angles.
+- 2026-12-24, steps 2.3-2.5, did: added the 5 actions, collisions with wall sliding, the exit and the 2,000-step limit, a fast NumPy renderer, and a playable Pygame window with a minimap.
+- 2026-12-24, steps 2.3-2.5, learned: the simple renderer already ran at about 4,400 fps on one core; moving all 64 rays together in NumPy gives about 7,900 with identical pictures, so Numba is not needed.

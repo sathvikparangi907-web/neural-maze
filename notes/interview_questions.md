@@ -62,3 +62,18 @@ can't miss a wall corner. Small steps are slower and can skip corners.
 Rays at the edge of the view travel further to the same flat wall. Using their
 full length would make the wall look curved (fisheye). The perpendicular distance
 is the same for every ray that hits a wall you face straight on, so it looks flat.
+
+## Movement and speed (steps 2.3 to 2.5)
+
+**How does the player slide along walls?**
+x and y are checked separately. If moving in x would hit a wall but moving in y
+would not, only the y move happens, so the player slides instead of sticking.
+
+**How did you make the renderer faster?**
+The simple version follows 64 rays one after another in Python. The fast one keeps
+all 64 in NumPy arrays and moves them together, so there are far fewer Python
+steps. On one core it went from about 4,400 to 7,900 frames per second.
+
+**How do you know the fast renderer is correct?**
+The simple version is kept as a reference. A test draws 100 random positions, plus
+some straight along the grid, with both and requires every pixel to be identical.
