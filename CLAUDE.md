@@ -106,4 +106,4 @@ LOG.md
 - Every model must first overfit 1,000 samples on the laptop before scaling
 - One change per experiment; fix seeds; save images/GIFs constantly
 
-Current phase: Week 4-8: baseline and diffusion model. Next coding task: model/dataset.py (step 3.1)
+Current phase: Week 4-8: models. Next coding tasks: model/dataset.py and model/baseline.py (steps 3.1-3.2)
