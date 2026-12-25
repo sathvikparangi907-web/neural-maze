@@ -1,0 +1,97 @@
+"""Training samples: 4 past frames + action -> next frame, scaled to [-1, 1].
+
+    python -m model.dataset     # save a picture of 5 samples
+
+The frames are 6 GB uncompressed, too much for the laptop's memory, and reading random
+frames from the compressed .h5 is slow. So they are unpacked once into a plain .npy file
+next to it and memory-mapped: the system keeps in RAM whatever fits.
+"""
+import json
+from pathlib import Path
+
+import h5py
+import numpy as np
+import torch
+from torch.utils.data import Dataset
+
+CONTEXT = 4
+ACTIONS = ["none", "forward", "back", "left", "right"]
+
+
+def open_frames(h5_path, cache_dir=None):
+    """The frames as a memory-mapped array; unpacks the .h5 the first time."""
+    h5_path = Path(h5_path)
+    cache = Path(cache_dir or h5_path.parent) / f"{h5_path.stem}.frames.npy"
+    if not cache.exists() or cache.stat().st_mtime < h5_path.stat().st_mtime:
+        print(f"unpacking {h5_path} to {cache} (only once)", flush=True)
+        partial = cache.with_suffix(".partial")
+        with h5py.File(h5_path) as f:
+            frames = f["frames"]
+            out = np.lib.format.open_memmap(partial, mode="w+", dtype=np.uint8, shape=frames.shape)
+            for i in range(0, len(frames), 4096):
+                out[i : i + 4096] = frames[i : i + 4096]
+            out.flush()
+        partial.rename(cache)
+    return np.load(cache, mmap_mode="r")
+
+
+class FrameDataset(Dataset):
+    def __init__(self, path, split, splits="data/splits.json", limit=None, cache_dir=None):
+        with h5py.File(path) as f:
+            starts, self.actions = f["episode_starts"][:], f["actions"][:]
+        ends = np.append(starts[1:], len(self.actions))
+        splits = json.loads(Path(splits).read_text())
+        if sorted(sum(splits.values(), [])) != list(range(len(starts))):
+            raise ValueError(f"the splits do not belong to {path}: run data.split again")
+        self.frames = open_frames(path, cache_dir)
+        # Sample i uses frames i-3 .. i+1, which must all lie inside one episode.
+        self.index = np.concatenate([np.arange(starts[e] + CONTEXT - 1, ends[e] - 1) for e in splits[split]])
+        self.index = self.index[:limit]
+
+    def __len__(self):
+        return len(self.index)
+
+    def read(self, ks):
+        """The slow part of batch(): fetch bytes from disk. Safe to run in another thread."""
+        i = self.index[ks]
+        return self.frames[i[:, None] + np.arange(1 - CONTEXT, 2)], self.actions[i].astype(np.int64)
+
+    def batch(self, ks, device="cpu"):
+        """context (B, 12, 64, 64) oldest frame first, action (B,), target (B, 3, 64, 64)."""
+        return self.to_tensors(*self.read(ks), device)
+
+    @staticmethod
+    def to_tensors(frames, action, device):
+        frames = torch.from_numpy(frames).to(device).permute(0, 1, 4, 2, 3).float() / 127.5 - 1
+        return frames[:, :CONTEXT].flatten(1, 2), torch.from_numpy(action).to(device), frames[:, CONTEXT]
+
+    def __getitem__(self, k):
+        context, action, target = self.batch(np.array([k]))
+        return context[0], action[0], target[0]
+
+
+def save_samples_picture(data, path, seed=0):
+    """One random sample per action: 4 past frames, the action and the next frame."""
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+
+    rng = np.random.default_rng(seed)
+    fig, axes = plt.subplots(5, 5, figsize=(11, 11.5), layout="constrained")
+    for a, row in enumerate(axes):
+        k = rng.choice(np.flatnonzero(data.actions[data.index] == a))
+        context, _, target = data[k]
+        for ax, frame, title in zip(row, [*context.view(4, 3, 64, 64), target],
+                                    ["3 steps ago", "2 steps ago", "1 step ago", "now", f"after {ACTIONS[a].upper()}"]):
+            ax.imshow((frame.permute(1, 2, 0) + 1) / 2)
+            ax.set_title(title, weight="bold" if "after" in title else "normal")
+            ax.axis("off")
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fig.savefig(path, dpi=80)
+    print("saved", path)
+
+
+if __name__ == "__main__":
+    data = FrameDataset("data/maze_500k.h5", "train")
+    print(f"{len(data):,} training samples")
+    save_samples_picture(data, Path("outputs/model/samples.png"))

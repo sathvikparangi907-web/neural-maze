@@ -224,6 +224,8 @@ __marimo__/
 
 # Neural Maze
 data/*.h5
+data/*.npy
+data/*.partial
 checkpoints/
 wandb/
 outputs/*

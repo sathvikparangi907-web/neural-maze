@@ -108,3 +108,19 @@ frame matched exactly. No two episodes have the same start and actions.
 **How can 500,000 frames fit in 265 MB?**
 Uncompressed they are about 6 GB. The pictures are large areas of flat colour, so
 the fast lossless LZF compression shrinks them about 23 times.
+
+## Plain U-Net baseline (steps 3.1-3.2)
+
+**Why compare with repeating the last frame?**
+Neighbouring frames are very similar, so even a useless model can get a low error.
+Copying is the simplest guess. My model's error is 4 times lower for back, 10 times
+for forward and 22 times for turns. For "none" copying is already perfect.
+
+**Why are single predictions good, but long rollouts bad?**
+In a rollout the model reads its own output. Small mistakes go back in as input and
+grow, and it never saw such damaged frames in training. In one rollout the error went
+from 0.0004 at frame 1 to 0.55 at frame 100.
+
+**Why does a model trained with mean squared error give blurry pictures?**
+When several next frames are possible, the average of them has the lowest error, and
+an average of sharp pictures is blurry. A diffusion model samples one of them instead.
