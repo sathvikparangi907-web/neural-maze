@@ -106,4 +106,4 @@ LOG.md
 - Every model must first overfit 1,000 samples on the laptop before scaling
 - One change per experiment; fix seeds; save images/GIFs constantly
 
-Current phase: Week 4-8: models. Next coding tasks: the diffusion model, model/unet.py, model/edm.py and sample.py (steps 3.3-3.5)
+Current phase: Week 4-8: models. Next: train the 10M diffusion model (configs/edm.yaml), then compare it with the baseline

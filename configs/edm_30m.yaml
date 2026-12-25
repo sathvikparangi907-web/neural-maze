@@ -1,0 +1,15 @@
+name: edm_30m
+model: edm
+model_args: {channels: [112, 224, 448, 448], blocks: 1, cond_dim: 256, attention: [2, 3]}
+data: data/maze_500k.h5
+splits: data/splits.json
+steps: 100000
+batch: 64
+compile: true
+lr: 2.0e-4
+seed: 0
+ema: 0.999
+log_every: 100
+val_every: 2000
+val_samples: 2048
+ckpt_minutes: 10

@@ -124,3 +124,19 @@ from 0.0004 at frame 1 to 0.55 at frame 100.
 **Why does a model trained with mean squared error give blurry pictures?**
 When several next frames are possible, the average of them has the lowest error, and
 an average of sharp pictures is blurry. A diffusion model samples one of them instead.
+
+## Diffusion model (steps 3.3-3.5)
+
+**Why is sigma_data=0.5 right when the frames have a standard deviation of 0.42?**
+EDM's formulas assume the data is centred on 0, but the frames average -0.29. What
+matters is the typical size of a pixel value, the root mean square, which is 0.51.
+
+**What does the preconditioning in EDM do?**
+It scales the input and output so the network always sees and predicts values of a
+normal size. At low noise most of the noisy input is kept; at high noise the network
+has to draw the whole picture.
+
+**Why was sampling with 1 or 2 steps bad, and what fixes it?**
+Sampling starts at noise level 80, but training draws levels around 0.3 and almost
+never sees 80, so the first guess is poor. With 1 or 2 steps nothing corrects it.
+Starting at 5 cut the 1-step error 11 times in the overfit test.

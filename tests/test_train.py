@@ -1,8 +1,12 @@
+import numpy as np
+import pytest
 import torch
 
 from model.baseline import Baseline
+from model.dataset import FrameDataset
+from model.edm import EDM
 from sample import rollout
-from train import load_model, train
+from train import average_loss, load_model, train
 
 
 def config(tiny, **changes):
@@ -38,10 +42,11 @@ def test_checkpoint_holds_everything_and_loads_the_ema_weights(tiny, tmp_path):
     assert not net.training
 
 
-def test_resume_continues_exactly_where_it_stopped(tiny, tmp_path):
-    straight = run(config(tiny), tmp_path / "a")
-    run(config(tiny, steps=3), tmp_path / "b")
-    resumed = run(config(tiny), tmp_path / "b", resume=True)
+@pytest.mark.parametrize("model", ["baseline", "edm"])
+def test_resume_continues_exactly_where_it_stopped(tiny, tmp_path, model):
+    straight = run(config(tiny, model=model), tmp_path / "a")
+    run(config(tiny, model=model, steps=3), tmp_path / "b")
+    resumed = run(config(tiny, model=model), tmp_path / "b", resume=True)
     assert resumed["step"] == 6
     for key in ("model", "ema"):
         assert all(torch.equal(straight[key][k], resumed[key][k]) for k in straight[key])
@@ -66,3 +71,10 @@ def test_rollout_feeds_the_model_its_own_frames():
     frames = rollout(AddOne(), context, torch.tensor([1, 2, 3]))
     assert frames.shape == (3, 3, 64, 64)
     assert torch.allclose(frames[:, 0, 0, 0], torch.tensor([-0.9, -0.8, -0.7]))
+
+
+def test_validation_noise_is_the_same_every_time(tiny):
+    data = FrameDataset(tiny[0], "train", tiny[1])
+    net = EDM(channels=(8, 8), blocks=1, cond_dim=16, attention=()).eval()
+    ks = np.arange(16)
+    assert average_loss(net, data, ks, "cpu") == average_loss(net, data, ks, "cpu")

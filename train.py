@@ -20,8 +20,9 @@ from torchvision.utils import make_grid, save_image
 
 from model.baseline import Baseline
 from model.dataset import FrameDataset
+from model.edm import EDM
 
-MODELS = {"baseline": Baseline}
+MODELS = {"baseline": Baseline, "edm": EDM}
 
 
 def load_model(path, device):
@@ -42,6 +43,7 @@ def picture(model, data, ks, device):
 
 @torch.no_grad()
 def average_loss(model, data, ks, device, batch=256):
+    torch.manual_seed(0)  # the same noise every time, so diffusion losses can be compared
     losses = [model.loss(*data.batch(part, device)).item() * len(part) for part in np.array_split(ks, -(-len(ks) // batch))]
     return sum(losses) / len(ks)
 
