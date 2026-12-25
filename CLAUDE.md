@@ -106,4 +106,4 @@ LOG.md
 - Every model must first overfit 1,000 samples on the laptop before scaling
 - One change per experiment; fix seeds; save images/GIFs constantly
 
-Current phase: Week 4-8: models. Next: train the 10M diffusion model (configs/edm.yaml), then compare it with the baseline
+Current phase: Week 4-8: models. The 10M diffusion model is trained and compared with the baseline (results/edm). Next: context noise against drift
