@@ -62,15 +62,15 @@ def test_starting_over_does_not_silently_overwrite_a_checkpoint(tiny, tmp_path):
 
 
 def test_rollout_feeds_the_model_its_own_frames():
-    class AddOne:  # next frame = last frame + 0.1, so errors would show up at once
+    class AddOne:  # next frame = last frame + 0.1 per action number, so errors would show up at once
         def predict(self, context, action):
-            assert context.shape == (1, 12, 64, 64)
-            return context[:, 9:12] + 0.1
+            assert context.shape == (2, 12, 64, 64)
+            return context[:, 9:12] + 0.1 * action.view(-1, 1, 1, 1)
 
-    context = torch.full((12, 64, 64), -1.0)
-    frames = rollout(AddOne(), context, torch.tensor([1, 2, 3]))
-    assert frames.shape == (3, 3, 64, 64)
-    assert torch.allclose(frames[:, 0, 0, 0], torch.tensor([-0.9, -0.8, -0.7]))
+    context = torch.full((2, 12, 64, 64), -1.0)
+    frames = torch.stack(list(rollout(AddOne(), context, torch.tensor([[1, 2, 3], [0, 0, 1]]))), 1)
+    assert frames.shape == (2, 3, 3, 64, 64)
+    assert torch.allclose(frames[:, :, 0, 0, 0], torch.tensor([[-0.9, -0.7, -0.4], [-1, -1, -0.9]]))
 
 
 def test_validation_noise_is_the_same_every_time(tiny):
