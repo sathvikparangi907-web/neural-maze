@@ -15,9 +15,11 @@ NO_ACTION = len(ACTIONS)  # stands for "action hidden"
 
 class EDM(nn.Module):
     def __init__(self, channels=(64, 128, 256, 256), blocks=1, cond_dim=256, attention=(2, 3),
-                 action_dropout=0.1, sampling_steps=16, heun=False):
+                 action_dropout=0.1, sampling_steps=16, heun=False, context_noise_max=0.0):
         super().__init__()
         self.action_dropout, self.sampling_steps, self.heun = action_dropout, sampling_steps, heun
+        self.context_noise_max = context_noise_max  # used in training only
+        self.play_noise = 0.0                       # context noise level when playing
         self.register_buffer("freqs", torch.logspace(0, 2, cond_dim // 2))
         self.action = nn.Embedding(len(ACTIONS) + 1, cond_dim)
         self.noise = nn.Linear(cond_dim, cond_dim)
@@ -38,7 +40,7 @@ class EDM(nn.Module):
 
     def denoise(self, x, sigma, context, action, context_noise=None):
         """Estimate the clean frame from x = clean + sigma * noise."""
-        if context_noise is None:  # the context is clean for now
+        if context_noise is None:
             context_noise = torch.zeros_like(sigma)
         s = sigma.view(-1, 1, 1, 1)
         total = s ** 2 + SIGMA_DATA ** 2
@@ -54,10 +56,17 @@ class EDM(nn.Module):
         s = sigma.view(-1, 1, 1, 1)
         weight = (s ** 2 + SIGMA_DATA ** 2) / (s * SIGMA_DATA) ** 2  # every noise level counts equally
         noisy = target + s * torch.randn_like(target)
-        return (weight * (self.denoise(noisy, sigma, context, action) - target) ** 2).mean()
+        # Spoil the past frames a little, so the model learns not to trust them blindly: when it
+        # plays, they are its own imperfect frames. 30% of the samples keep a clean context.
+        # (Drawn even when the maximum is 0, so both settings see the same other random numbers.)
+        level = self.context_noise_max * torch.rand_like(sigma) * (torch.rand_like(sigma) >= 0.3)
+        context = context + level.view(-1, 1, 1, 1) * torch.randn_like(context)
+        return (weight * (self.denoise(noisy, sigma, context, action, level) - target) ** 2).mean()
 
     def predict(self, context, action):
         """context (B, 12, 64, 64) and action (B,) -> next frame (B, 3, 64, 64) in [-1, 1]."""
         noise = torch.randn_like(context[:, :3])
-        denoise = lambda x, sigma: self.denoise(x, sigma, context, action)
+        level = torch.full_like(context[:, 0, 0, 0], self.play_noise)
+        context = context + self.play_noise * torch.randn_like(context)
+        denoise = lambda x, sigma: self.denoise(x, sigma, context, action, level)
         return sample(denoise, noise, self.sampling_steps, self.heun).clamp(-1, 1)

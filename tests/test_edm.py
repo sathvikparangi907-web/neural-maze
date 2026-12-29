@@ -133,3 +133,56 @@ def test_predict_gives_a_frame_in_range():
     net, (_, context, action) = small(sampling_steps=2).eval(), inputs()
     out = net.predict(context, action)
     assert out.shape == (2, 3, 64, 64) and out.abs().max() <= 1
+
+
+# --- context noise
+
+def seen_by_the_network(net, n=4000):
+    """What loss() hands to denoise(): the context, its noise level, and the clean context."""
+    seen, context = {}, torch.zeros(n, 12, 2, 2)
+    net.denoise = lambda x, sigma, context, action, context_noise: seen.update(c=context, level=context_noise) or x
+    net.loss(context, torch.zeros(n, dtype=torch.long), torch.zeros(n, 3, 2, 2))
+    return seen["c"], seen["level"]
+
+
+def test_context_noise_is_off_30_percent_of_the_time_and_even_up_to_the_maximum():
+    context, level = seen_by_the_network(small(context_noise_max=0.7))
+    assert abs((level == 0).float().mean() - 0.3) < 0.03
+    noisy = level[level > 0]
+    assert noisy.max() <= 0.7 and abs(noisy.mean() - 0.35) < 0.02 and abs((noisy < 0.175).float().mean() - 0.25) < 0.03
+    # the level given to the network is the level that was really added
+    assert context[level == 0].abs().max() == 0
+    high = level > 0.6
+    assert abs(context[high].std() - level[high].square().mean().sqrt()) < 0.02
+
+
+def test_without_context_noise_the_context_stays_clean():
+    context, level = seen_by_the_network(small())
+    assert level.abs().max() == 0 and context.abs().max() == 0
+
+
+def test_context_noise_changes_nothing_else_about_a_training_step():
+    # Both fine-tuned copies must see the same sigmas, target noise and hidden actions.
+    def draws(maximum):
+        net, seen = small(context_noise_max=maximum), {}
+        real = net.condition
+        net.condition = lambda sigma, action, level: seen.update(sigma=sigma) or real(sigma, action, level)
+        net.unet.forward = lambda x, cond: seen.update(x=x[:, :3]) or torch.zeros_like(x[:, :3])
+        torch.manual_seed(1)
+        net.loss(torch.zeros(8, 12, 64, 64), torch.arange(8) % 5, torch.zeros(8, 3, 64, 64))
+        return seen["sigma"], seen["x"], torch.rand(3)
+
+    assert all(torch.equal(a, b) for a, b in zip(draws(0.0), draws(0.7)))
+
+
+def test_play_noise_is_added_to_the_context_and_told_to_the_network():
+    net, calls = small(sampling_steps=2).eval(), []
+    net.denoise = lambda x, sigma, context, action, context_noise: calls.append((context, context_noise)) or x * 0
+    context, action = torch.zeros(4, 12, 64, 64), torch.zeros(4, dtype=torch.long)
+    net.predict(context, action)
+    assert all(c.abs().max() == 0 and level.abs().max() == 0 for c, level in calls)
+    calls.clear()
+    net.play_noise = 0.2
+    net.predict(context, action)
+    assert all(abs(c.std() - 0.2) < 0.01 and torch.all(level == 0.2) for c, level in calls)
+    assert torch.equal(calls[0][0], calls[1][0])  # one noisy context for the whole frame
