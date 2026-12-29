@@ -67,13 +67,14 @@ def train(cfg, ckpt_dir, resume=False, overfit=None, device="cuda", wandb_mode="
         model.unet.compile()  # about 1.7x faster; the first steps are slow
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"])
     step, run_id = 0, None
-    if resume and ckpt.exists():
-        saved = torch.load(ckpt, map_location=device, weights_only=True)
+    start = ckpt if resume and ckpt.exists() else cfg.get("init_from")  # fine-tuning carries on from another run
+    if start:
+        saved = torch.load(start, map_location=device, weights_only=True)
         model.load_state_dict(saved["model"])
         ema.load_state_dict(saved["ema"])
         opt.load_state_dict(saved["opt"])
-        step, run_id = saved["step"], saved["wandb_id"]
-        print(f"resuming at step {step}")
+        step, run_id = saved["step"], saved["wandb_id"] if start == ckpt else None
+        print(f"continuing {start} from step {step}")
     run = wandb.init(project="neural-maze", name=cfg["name"], config=cfg, id=run_id, resume="allow", mode=wandb_mode)
     print(f"{cfg['name']}: {sum(p.numel() for p in model.parameters()) / 1e6:.1f}M parameters, "
           f"{len(data):,} samples, {cfg['steps']} steps", flush=True)

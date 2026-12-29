@@ -73,6 +73,17 @@ def test_rollout_feeds_the_model_its_own_frames():
     assert torch.allclose(frames[:, :, 0, 0, 0], torch.tensor([[-0.9, -0.7, -0.4], [-1, -1, -0.9]]))
 
 
+@pytest.mark.parametrize("model", ["baseline", "edm"])
+def test_fine_tuning_carries_on_from_another_checkpoint_and_leaves_it_alone(tiny, tmp_path, model):
+    straight = run(config(tiny, model=model), tmp_path / "a")
+    run(config(tiny, model=model, steps=3), tmp_path / "b")
+    before = (tmp_path / "b" / "last.pt").read_bytes()
+    tuned = run(config(tiny, model=model, init_from=str(tmp_path / "b" / "last.pt")), tmp_path / "c")
+    assert tuned["step"] == 6
+    assert all(torch.equal(straight["ema"][k], tuned["ema"][k]) for k in straight["ema"])
+    assert (tmp_path / "b" / "last.pt").read_bytes() == before
+
+
 def test_validation_noise_is_the_same_every_time(tiny):
     data = FrameDataset(tiny[0], "train", tiny[1])
     net = EDM(channels=(8, 8), blocks=1, cond_dim=16, attention=()).eval()
