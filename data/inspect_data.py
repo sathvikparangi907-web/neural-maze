@@ -79,8 +79,11 @@ def save_report(path, cells, actions, angles, title):
     plt.close(fig)
 
 
-def save_gif(path, frames):
-    images = [Image.fromarray(f.repeat(4, axis=0).repeat(4, axis=1)) for f in frames]
+def save_gif(path, frames, scale=4):
+    # One palette for the whole GIF and no dithering: 4 times smaller than PIL's default.
+    palette = Image.fromarray(frames.reshape(-1, *frames.shape[2:])).quantize(256, dither=Image.Dither.NONE)
+    images = [Image.fromarray(f).quantize(palette=palette, dither=Image.Dither.NONE)
+              .resize((f.shape[1] * scale, f.shape[0] * scale), Image.Resampling.NEAREST) for f in frames]
     images[0].save(path, save_all=True, append_images=images[1:], duration=50, loop=0)
 
 

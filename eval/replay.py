@@ -47,5 +47,5 @@ if __name__ == "__main__":
     gap = np.full((args.frames, 76, 4, 3), 255, dtype=np.uint8)
     args.out.mkdir(parents=True, exist_ok=True)
     path = args.out / f"rollout_{args.start}.gif"
-    save_gif(path, np.concatenate([part for strip in strips for part in (gap, strip)][1:], axis=2))
+    save_gif(path, np.concatenate([part for strip in strips for part in (gap, strip)][1:], axis=2), scale=2)
     print("saved", path)

@@ -22,3 +22,17 @@ def test_inspect_saves_the_report_and_10_moving_gifs(tmp_path):
     for gif in gifs:
         with Image.open(gif) as im:
             assert im.n_frames > 1 and im.info["duration"] == 50  # 20 frames per second
+
+
+def test_a_gif_keeps_every_frame_and_its_colours(tmp_path):
+    from PIL import Image
+
+    from data.inspect_data import save_gif
+    frames = np.zeros((3, 8, 8, 3), dtype=np.uint8)
+    frames[0], frames[1], frames[2, :4] = (200, 30, 30), (30, 60, 200), (20, 120, 40)
+    save_gif(tmp_path / "a.gif", frames, scale=2)
+    gif = Image.open(tmp_path / "a.gif")
+    assert gif.n_frames == 3 and gif.size == (16, 16)
+    for i, frame in enumerate(frames):
+        gif.seek(i)
+        assert np.abs(np.array(gif.convert("RGB"))[::2, ::2].astype(int) - frame).max() <= 8
