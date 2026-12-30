@@ -154,3 +154,17 @@ less. The level can then also be chosen at play time.
 **Why choose the play-time level on validation episodes, not on the drift test?**
 Choosing on the test set would make the test score look better than it really is. The test
 should only measure a choice that is already made.
+
+## Memory experiment
+
+**How did you separate a memory problem from errors adding up?**
+I restarted the model from real frames, so there were no built-up errors. It still got lost
+about twice as often from ambiguous starts, so missing memory plays a part.
+
+**Why space the past frames out up to 64 steps back, instead of using the last 65?**
+Nearby frames look almost the same. Spacing them out reaches 64 steps back with only 8
+pictures, so the model stays small and fast.
+
+**Why do the new inputs start with zero effect?**
+So they cannot disturb what the model already knows. It starts with the same output as the
+trained model and learns to use the new inputs gradually.

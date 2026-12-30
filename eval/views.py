@@ -59,7 +59,7 @@ class ViewLibrary:
         scale = lambda x: x.to(self.device).float() / 127.5 - 1
         q = scale(small(frames))
         for i in range(0, len(self.views), block):
-            v = scale(torch.from_numpy(self.views[i : i + block]))
+            v = scale(torch.as_tensor(self.views[i : i + block]))
             d = ((q ** 2).sum(1)[:, None] + (v ** 2).sum(1) - 2 * q @ v.T) / q.shape[1]
             yield slice(i, i + len(v)), d.clamp(min=0)
 

@@ -106,4 +106,4 @@ LOG.md
 - Every model must first overfit 1,000 samples on the laptop before scaling
 - One change per experiment; fix seeds; save images/GIFs constantly
 
-Current phase: Week 14-18: memory experiment. Context noise did not stop drift (results/drift): the models draw valid views of the wrong place. Next: check whether that is a memory problem
+Current phase: Week 14-18: memory experiment. Missing memory plays a part in getting lost (results/memory). Next: train memory_frames and memory_actions (scripts/train_overnight.sh), then compare them with the context-noise model
