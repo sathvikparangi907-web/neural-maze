@@ -27,7 +27,7 @@ def repo(tmp_path):
         (tmp_path / folder).mkdir()
     shutil.copy(SCRIPT, tmp_path / "scripts")
     (tmp_path / "train.py").write_text(FAKE_TRAIN)
-    for name in ("edm_more", "edm_noise"):
+    for name in ("memory_frames", "memory_actions"):
         (tmp_path / f"configs/{name}.yaml").write_text(f"name: {name}\nsteps: 1000\nckpt_minutes: 10\n")
     machine(tmp_path)
     return tmp_path
@@ -54,18 +54,18 @@ def saved(repo, name, step):
 
 
 def test_resumes_the_first_run_then_starts_the_second_and_writes_a_log(repo):
-    saved(repo, "edm_more", 400)
+    saved(repo, "memory_frames", 400)
     code, out = run(repo)
-    assert code == 0 and out.index("TRAINING edm_more resume") < out.index("TRAINING edm_noise new")
+    assert code == 0 and out.index("TRAINING memory_frames resume") < out.index("TRAINING memory_actions new")
     log = (repo / "outputs/train_overnight.log").read_text()
-    assert "TRAINING edm_noise new" in log and "ALL DONE" in log
+    assert "TRAINING memory_actions new" in log and "ALL DONE" in log
 
 
 def test_running_it_again_skips_finished_work(repo):
-    saved(repo, "edm_more", 1000)
-    saved(repo, "edm_noise", 300)
+    saved(repo, "memory_frames", 1000)
+    saved(repo, "memory_actions", 300)
     code, out = run(repo)
-    assert code == 0 and "TRAINING edm_more" not in out and "TRAINING edm_noise resume" in out
+    assert code == 0 and "TRAINING memory_frames" not in out and "TRAINING memory_actions resume" in out
     code, out = run(repo)
     assert code == 0 and "TRAINING" not in out and "ALL DONE" in out
 
@@ -81,22 +81,22 @@ def test_stops_with_a_clear_message_and_trains_nothing(repo, state, word):
 def test_a_crash_stops_before_the_second_run_and_the_next_try_continues(repo):
     (repo / "crash").touch()
     code, out = run(repo)
-    assert code == 1 and "STOPPED" in out and "edm_noise new" not in out
+    assert code == 1 and "STOPPED" in out and "memory_actions new" not in out
     (repo / "crash").unlink()
     code, out = run(repo)
-    assert code == 0 and "TRAINING edm_more resume" in out
+    assert code == 0 and "TRAINING memory_frames resume" in out
 
 
 def test_a_damaged_checkpoint_is_reported_and_left_alone(repo):
-    saved(repo, "edm_more", 400)
-    (repo / "checkpoints/edm_more/last.pt").write_bytes(b"broken")
+    saved(repo, "memory_frames", 400)
+    (repo / "checkpoints/memory_frames/last.pt").write_bytes(b"broken")
     code, out = run(repo)
     assert code == 1 and "STOPPED" in out and "TRAINING" not in out
-    assert (repo / "checkpoints/edm_more/last.pt").read_bytes() == b"broken"
+    assert (repo / "checkpoints/memory_frames/last.pt").read_bytes() == b"broken"
 
 
 def test_check_only_shows_the_plan(repo):
-    saved(repo, "edm_more", 400)
+    saved(repo, "memory_frames", 400)
     code, out = run(repo, "--check")
     assert code == 0 and "TRAINING" not in out and "400 of 1000" in out
 

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Fine-tune the diffusion model twice, one run after the other:
-#   1. edm_more:  50,000 extra steps without context noise
-#   2. edm_noise: 50,000 extra steps with context noise
+# Fine-tune the diffusion model with longer memory, one run after the other (50,000 steps each):
+#   1. memory_frames:  8 past frames, up to 64 steps back
+#   2. memory_actions: the same 8 frames and the last 64 actions
 #
 #   bash ~/neural-maze/scripts/train_overnight.sh           # train
 #   bash ~/neural-maze/scripts/train_overnight.sh --check   # only show what it would do
@@ -13,7 +13,7 @@ cd "$(dirname "$(readlink -f "$0")")/.."
 source ~/venvs/maze/bin/activate
 export TRITON_DEFAULT_FP_FUSION=1 PYTHONUNBUFFERED=1
 
-RUNS=(edm_more edm_noise)
+RUNS=(memory_frames memory_actions)
 GPU_MB=1000       # more than this in use = another program (the desktop itself needs about 300)
 GPU_PERCENT=30
 SPARE_MB=1500     # Windows must keep this much after Ubuntu has taken all it may use
