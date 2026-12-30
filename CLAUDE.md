@@ -106,4 +106,4 @@ LOG.md
 - Every model must first overfit 1,000 samples on the laptop before scaling
 - One change per experiment; fix seeds; save images/GIFs constantly
 
-Current phase: Week 8-11: rollouts. Drift is measured (results/drift). Fine-tuning with and without context noise is running (scripts/train_overnight.sh). Next: compare all 4 models
+Current phase: Week 14-18: memory experiment. Context noise did not stop drift (results/drift): the models draw valid views of the wrong place. Next: check whether that is a memory problem

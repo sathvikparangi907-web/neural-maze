@@ -140,3 +140,17 @@ has to draw the whole picture.
 Sampling starts at noise level 80, but training draws levels around 0.3 and almost
 never sees 80, so the first guess is poor. With 1 or 2 steps nothing corrects it.
 Starting at 5 cut the 1-step error 11 times in the overfit test.
+
+## Context noise (steps 4.1-4.3)
+
+**Why train a second copy without context noise?**
+The context-noise model also got 50,000 extra steps. Without the second copy, a gain could
+come from the noise or from the extra training, and nobody could tell which.
+
+**Why is the noise level given to the network?**
+So it knows how far to trust the past frames. When the level is high, it relies on them
+less. The level can then also be chosen at play time.
+
+**Why choose the play-time level on validation episodes, not on the drift test?**
+Choosing on the test set would make the test score look better than it really is. The test
+should only measure a choice that is already made.
