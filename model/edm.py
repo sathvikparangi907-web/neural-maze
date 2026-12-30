@@ -1,11 +1,11 @@
-"""Diffusion model of the game: cleans a noisy next frame, given 4 past frames and the action.
+"""Diffusion model of the game: cleans a noisy next frame, given past frames and the action.
 
 EDM preconditioning and loss (Karras et al. 2022), as in warmup/edm.py.
 """
 import torch
 import torch.nn as nn
 
-from model.dataset import ACTIONS, CONTEXT
+from model.dataset import ACTIONS, HISTORY
 from model.unet import UNet
 from sample import sample
 
@@ -15,8 +15,10 @@ NO_ACTION = len(ACTIONS)  # stands for "action hidden"
 
 class EDM(nn.Module):
     def __init__(self, channels=(64, 128, 256, 256), blocks=1, cond_dim=256, attention=(2, 3),
-                 action_dropout=0.1, sampling_steps=16, heun=False, context_noise_max=0.0):
+                 action_dropout=0.1, sampling_steps=16, heun=False, context_noise_max=0.0,
+                 history=HISTORY, past_actions=0):
         super().__init__()
+        self.history, self.past_actions = tuple(history), past_actions
         self.action_dropout, self.sampling_steps, self.heun = action_dropout, sampling_steps, heun
         self.context_noise_max = context_noise_max  # used in training only
         self.play_noise = 0.0                       # context noise level when playing
@@ -25,7 +27,12 @@ class EDM(nn.Module):
         self.noise = nn.Linear(cond_dim, cond_dim)
         self.context_noise = nn.Linear(cond_dim, cond_dim)
         self.mlp = nn.Sequential(nn.SiLU(), nn.Linear(cond_dim, cond_dim), nn.SiLU())
-        self.unet = UNet(3 + 3 * CONTEXT, 3, channels, blocks, cond_dim, attention)
+        self.unet = UNet(3 + 3 * len(self.history), 3, channels, blocks, cond_dim, attention)
+        if past_actions:  # the keys pressed so far; starts with no effect
+            self.past = nn.Sequential(nn.Embedding(len(ACTIONS), 16), nn.Flatten(), nn.Linear(16 * past_actions, cond_dim),
+                                      nn.SiLU(), nn.Linear(cond_dim, cond_dim))
+            nn.init.zeros_(self.past[4].weight)
+            nn.init.zeros_(self.past[4].bias)
 
     def waves(self, level):
         angles = level[:, None] * self.freqs
@@ -33,10 +40,13 @@ class EDM(nn.Module):
 
     def condition(self, sigma, action, context_noise):
         """One vector that tells every block the noise level, the action and how noisy the context is."""
+        past = 0
+        if self.past_actions:
+            past, action = self.past(action[:, :-1]), action[:, -1]
         if self.training:  # sometimes hide the action, so guidance is possible later
             action = action.where(torch.rand(len(action), device=action.device) >= self.action_dropout, NO_ACTION)
         return self.mlp(self.noise(self.waves(sigma.log() / 4)) + self.action(action)
-                        + self.context_noise(self.waves(context_noise)))
+                        + self.context_noise(self.waves(context_noise)) + past)
 
     def denoise(self, x, sigma, context, action, context_noise=None):
         """Estimate the clean frame from x = clean + sigma * noise."""
@@ -64,7 +74,7 @@ class EDM(nn.Module):
         return (weight * (self.denoise(noisy, sigma, context, action, level) - target) ** 2).mean()
 
     def predict(self, context, action):
-        """context (B, 12, 64, 64) and action (B,) -> next frame (B, 3, 64, 64) in [-1, 1]."""
+        """context and action as in FrameDataset.batch -> next frame (B, 3, 64, 64) in [-1, 1]."""
         noise = torch.randn_like(context[:, :3])
         level = torch.full_like(context[:, 0, 0, 0], self.play_noise)
         context = context + self.play_noise * torch.randn_like(context)

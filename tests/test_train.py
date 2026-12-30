@@ -68,7 +68,7 @@ def test_rollout_feeds_the_model_its_own_frames():
             return context[:, 9:12] + 0.1 * action.view(-1, 1, 1, 1)
 
     context = torch.full((2, 12, 64, 64), -1.0)
-    frames = torch.stack(list(rollout(AddOne(), context, torch.tensor([[1, 2, 3], [0, 0, 1]]))), 1)
+    frames = torch.stack(list(rollout(AddOne(), context, torch.zeros(2, 3, dtype=torch.long), torch.tensor([[1, 2, 3], [0, 0, 1]]))), 1)
     assert frames.shape == (2, 3, 3, 64, 64)
     assert torch.allclose(frames[:, :, 0, 0, 0], torch.tensor([[-0.9, -0.7, -0.4], [-1, -1, -0.9]]))
 

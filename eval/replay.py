@@ -35,12 +35,12 @@ if __name__ == "__main__":
     if data.index[args.start + args.frames - 1] != i + args.frames - 1:
         raise SystemExit("the episode ends too soon: choose another --start")
     context, _, _ = data.batch(np.array([args.start]), "cuda")
-    actions = torch.from_numpy(data.actions[i : i + args.frames].astype(np.int64)).cuda()
+    keys = torch.from_numpy(data.actions[i - 3 : i + args.frames].astype(np.int64)).cuda()[None]
     columns = {"real": data.frames[i + 1 : i + 1 + args.frames]}
     for name, spec in (m.split("=", 1) for m in args.models):
         torch.manual_seed(0)
         with torch.autocast("cuda", dtype=torch.bfloat16):
-            frames = torch.cat(list(rollout(load_for_play(spec, args.steps), context, actions[None])))
+            frames = torch.cat(list(rollout(load_for_play(spec, args.steps), context, keys[:, :3], keys[:, 3:])))
         columns[name] = ((frames.clamp(-1, 1) + 1) * 127.5).round().byte().permute(0, 2, 3, 1).cpu().numpy()
     strips = [np.concatenate([np.repeat(label(name)[None], args.frames, 0), frames], axis=1)
               for name, frames in columns.items()]

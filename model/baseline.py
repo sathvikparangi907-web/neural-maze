@@ -2,15 +2,17 @@
 import torch.nn as nn
 import torch.nn.functional as F
 
-from model.dataset import ACTIONS, CONTEXT
+from model.dataset import ACTIONS, HISTORY
 from model.unet import UNet
 
 
 class Baseline(nn.Module):
+    history, past_actions = HISTORY, 0
+
     def __init__(self, channels=(64, 128, 256, 256), blocks=2, cond_dim=256):
         super().__init__()
         self.action = nn.Sequential(nn.Embedding(len(ACTIONS), cond_dim), nn.Linear(cond_dim, cond_dim), nn.SiLU())
-        self.unet = UNet(3 * CONTEXT, 3, channels, blocks, cond_dim)
+        self.unet = UNet(3 * len(HISTORY), 3, channels, blocks, cond_dim)
 
     # Every model has these two methods; train.py, sample.py and eval/ need nothing else.
     def predict(self, context, action):

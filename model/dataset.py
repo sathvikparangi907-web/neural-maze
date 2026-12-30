@@ -1,4 +1,4 @@
-"""Training samples: 4 past frames + action -> next frame, scaled to [-1, 1].
+"""Training samples: past frames + action -> next frame, scaled to [-1, 1].
 
     python -m model.dataset     # save a picture of 5 samples
 
@@ -14,7 +14,8 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
-CONTEXT = 4
+CONTEXT = 4             # real frames every model starts from
+HISTORY = (3, 2, 1, 0)  # which past frames a model sees, in steps back from now
 ACTIONS = ["none", "forward", "back", "left", "right"]
 
 
@@ -36,7 +37,9 @@ def open_frames(h5_path, cache_dir=None):
 
 
 class FrameDataset(Dataset):
-    def __init__(self, path, split, splits="data/splits.json", limit=None, cache_dir=None):
+    def __init__(self, path, split, splits="data/splits.json", limit=None, cache_dir=None,
+                 history=HISTORY, past_actions=0):
+        self.history, self.past_actions = np.array(history), past_actions
         with h5py.File(path) as f:
             starts, self.actions = f["episode_starts"][:], f["actions"][:]
         ends = np.append(starts[1:], len(self.actions))
@@ -45,25 +48,33 @@ class FrameDataset(Dataset):
             raise ValueError(f"the splits do not belong to {path}: run data.split again")
         self.frames = open_frames(path, cache_dir)
         # Sample i uses frames i-3 .. i+1, which must all lie inside one episode.
-        self.index = np.concatenate([np.arange(starts[e] + CONTEXT - 1, ends[e] - 1) for e in splits[split]])
-        self.index = self.index[:limit]
+        # Before the start of the episode its first frame is repeated, with action "none".
+        self.index = np.concatenate([np.arange(starts[e] + CONTEXT - 1, ends[e] - 1) for e in splits[split]])[:limit]
+        self.start = starts[np.searchsorted(starts, self.index, side="right") - 1]
 
     def __len__(self):
         return len(self.index)
 
     def read(self, ks):
         """The slow part of batch(): fetch bytes from disk. Safe to run in another thread."""
-        i = self.index[ks]
-        return self.frames[i[:, None] + np.arange(1 - CONTEXT, 2)], self.actions[i].astype(np.int64)
+        i, start = self.index[ks][:, None], self.start[ks][:, None]
+        frames = self.frames[np.maximum(i - np.append(self.history, -1), start)]
+        if not self.past_actions:
+            return frames, self.actions[i[:, 0]].astype(np.int64)
+        j = i + np.arange(-self.past_actions, 1)
+        return frames, np.where(j >= start, self.actions[np.maximum(j, 0)], 0).astype(np.int64)
 
     def batch(self, ks, device="cpu"):
-        """context (B, 12, 64, 64) oldest frame first, action (B,), target (B, 3, 64, 64)."""
+        """context (B, 12, 64, 64) oldest frame first, action (B,), target (B, 3, 64, 64).
+
+        With past actions, action is (B, past + 1), and its last column is the action to do now.
+        """
         return self.to_tensors(*self.read(ks), device)
 
     @staticmethod
     def to_tensors(frames, action, device):
         frames = torch.from_numpy(frames).to(device).permute(0, 1, 4, 2, 3).float() / 127.5 - 1
-        return frames[:, :CONTEXT].flatten(1, 2), torch.from_numpy(action).to(device), frames[:, CONTEXT]
+        return frames[:, :-1].flatten(1, 2), torch.from_numpy(action).to(device), frames[:, -1]
 
     def __getitem__(self, k):
         context, action, target = self.batch(np.array([k]))

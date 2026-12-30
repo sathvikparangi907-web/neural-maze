@@ -19,7 +19,7 @@ import yaml
 from torchvision.utils import make_grid, save_image
 
 from model.baseline import Baseline
-from model.dataset import FrameDataset
+from model.dataset import HISTORY, FrameDataset
 from model.edm import EDM
 
 MODELS = {"baseline": Baseline, "edm": EDM}
@@ -31,6 +31,24 @@ def load_model(path, device):
     model = MODELS[saved["config"]["model"]](**saved["config"]["model_args"]).to(device)
     model.load_state_dict(saved["ema"])
     return model.eval()
+
+
+def add_memory(saved, model):
+    """Fit a checkpoint into a model that sees more past frames and actions, which start with no effect."""
+    first, fresh = "unet.inp.weight", model.state_dict()
+    old = saved["config"]["model_args"].get("history", HISTORY)
+    for part in ("model", "ema"):
+        weight = torch.zeros_like(fresh[first])
+        weight[:, :3] = saved[part][first][:, :3]  # the noisy next frame
+        for i, steps_back in enumerate(model.history):
+            if steps_back in old:
+                j = old.index(steps_back)
+                weight[:, 3 + 3 * i : 6 + 3 * i] = saved[part][first][:, 3 + 3 * j : 6 + 3 * j]
+        saved[part] = fresh | saved[part] | {first: weight}
+    # AdamW numbers the parameters in order. The changed layer starts over; new ones come last and have no state yet.
+    names = [name for name, _ in model.named_parameters()]
+    del saved["opt"]["state"][names.index(first)]
+    saved["opt"]["param_groups"][0]["params"] = list(range(len(names)))
 
 
 @torch.no_grad()
@@ -56,8 +74,10 @@ def train(cfg, ckpt_dir, resume=False, overfit=None, device="cuda", wandb_mode="
         raise FileExistsError(f"{ckpt} exists: use --resume, or delete it to start over")
     ckpt.parent.mkdir(parents=True, exist_ok=True)
 
-    data = FrameDataset(cfg["data"], "train", cfg["splits"], limit=overfit, cache_dir=cfg.get("cache_dir"))
-    val = data if overfit else FrameDataset(cfg["data"], "val", cfg["splits"], cache_dir=cfg.get("cache_dir"))
+    memory = {k: cfg["model_args"][k] for k in ("history", "past_actions") if k in cfg["model_args"]}
+    dataset = lambda split, limit=None: FrameDataset(cfg["data"], split, cfg["splits"], limit, cfg.get("cache_dir"), **memory)
+    data = dataset("train", overfit)
+    val = data if overfit else dataset("val")
     pick = np.random.default_rng(0).choice(len(val), min(len(val), cfg["val_samples"]), replace=False)
 
     torch.manual_seed(cfg["seed"])
@@ -70,6 +90,8 @@ def train(cfg, ckpt_dir, resume=False, overfit=None, device="cuda", wandb_mode="
     start = ckpt if resume and ckpt.exists() else cfg.get("init_from")  # fine-tuning carries on from another run
     if start:
         saved = torch.load(start, map_location=device, weights_only=True)
+        if saved["config"]["model_args"].get("history", HISTORY) != cfg["model_args"].get("history", HISTORY):
+            add_memory(saved, model)
         model.load_state_dict(saved["model"])
         ema.load_state_dict(saved["ema"])
         opt.load_state_dict(saved["opt"])

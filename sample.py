@@ -1,5 +1,9 @@
 """Sampling: turn noise into a frame, and let a model run on its own output."""
+from collections import deque
+
 import torch
+
+from model.dataset import HISTORY
 
 
 def karras_sigmas(steps, sigma_max=80.0, sigma_min=0.002, rho=7, device="cpu"):
@@ -30,13 +34,35 @@ def sample(denoise, noise, steps, heun=False):
     return x
 
 
+class History:
+    """The past frames and actions while playing, handed to the model just like in training.
+
+    context: the 4 real frames at the start (B, 12, 64, 64). before: the 3 actions between them (B, 3).
+    """
+
+    def __init__(self, model, context, before):
+        self.offsets, past = getattr(model, "history", HISTORY), getattr(model, "past_actions", 0)
+        self.frames = deque(context.split(3, dim=1), maxlen=max(self.offsets) + 1)
+        self.actions = deque([torch.zeros_like(before[:, 0])] * past + list(before.T), maxlen=past)
+
+    def inputs(self, action):
+        newest = len(self.frames) - 1  # too little history: repeat the first frame
+        context = torch.cat([self.frames[max(newest - o, 0)] for o in self.offsets], dim=1)
+        return context, torch.stack([*self.actions, action], dim=1) if self.actions else action
+
+    def add(self, frame, action):
+        self.frames.append(frame)
+        self.actions.append(action)
+
+
 @torch.no_grad()
-def rollout(model, context, actions):
-    """Start from 4 real frames (B, 12, 64, 64), then feed the model its own frames.
+def rollout(model, context, before, actions):
+    """Start from 4 real frames and the 3 actions between them, then feed the model its own frames.
 
     Yields the next frame (B, 3, 64, 64) in [-1, 1] for every column of actions (B, T).
     """
+    history = History(model, context, before)
     for action in actions.T:
-        frame = model.predict(context, action)
-        context = torch.cat([context[:, 3:], frame], dim=1)  # drop the oldest frame
+        frame = model.predict(*history.inputs(action))
+        history.add(frame, action)
         yield frame

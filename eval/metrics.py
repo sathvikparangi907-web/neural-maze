@@ -62,10 +62,10 @@ def evaluate(model, frames, actions, states, library, lpips, device="cuda"):
     """Per episode: psnr and lpips for every frame, and the view scores for every 10th frame."""
     torch.manual_seed(0)
     context = torch.cat([to_model(frames[:, i], device) for i in range(CONTEXT)], 1)
-    steps = torch.from_numpy(actions[:, CONTEXT - 1 : -1].astype(np.int64)).to(device)
+    keys = torch.from_numpy(actions[:, :-1].astype(np.int64)).to(device)
     psnr, similar, kept = [], [], []
     with torch.autocast(device, dtype=torch.bfloat16):
-        for t, guess in enumerate(rollout(model, context, steps)):
+        for t, guess in enumerate(rollout(model, context, keys[:, : CONTEXT - 1], keys[:, CONTEXT - 1 :])):
             guess = ((guess.clamp(-1, 1) + 1) * 127.5).round()  # score what the player would see
             real = to_model(frames[:, CONTEXT + t], device)
             error = ((guess / 127.5 - 1 - real) ** 2).mean((1, 2, 3)).float() / 4  # /4: pixels on [0, 1]
