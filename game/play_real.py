@@ -25,6 +25,22 @@ def choose_action(keys):
     return NONE
 
 
+def read_keys(held):
+    """Update the set of held keys. Returns the keys pressed since last time, or None to quit."""
+    tapped = set()  # so a quick tap between two steps still counts
+    for event in pygame.event.get():
+        if event.type == pygame.QUIT or event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
+            return None
+        if event.type == pygame.KEYDOWN:
+            held.add(event.key)
+            tapped.add(event.key)
+        elif event.type == pygame.KEYUP:
+            held.discard(event.key)
+        elif event.type == pygame.WINDOWFOCUSLOST:
+            held.clear()  # key releases are not reported to a window without focus
+    return tapped
+
+
 def draw(screen, env, frame):
     """Show the 64x64 frame scaled up, then the minimap on top (window only)."""
     picture = pygame.surfarray.make_surface(frame.swapaxes(0, 1))  # a copy; frame is not touched
@@ -48,19 +64,7 @@ def main():
     env = MazeEnv()
     frame = env.reset()
     held = set()
-    while True:
-        tapped = set()  # so a quick tap between two steps still counts
-        for event in pygame.event.get():
-            if event.type == pygame.QUIT or event.type == pygame.KEYDOWN and event.key == pygame.K_ESCAPE:
-                pygame.quit()
-                return
-            if event.type == pygame.KEYDOWN:
-                held.add(event.key)
-                tapped.add(event.key)
-            elif event.type == pygame.KEYUP:
-                held.discard(event.key)
-            elif event.type == pygame.WINDOWFOCUSLOST:
-                held.clear()  # key releases are not reported to a window without focus
+    while (tapped := read_keys(held)) is not None:
         if pygame.K_r in tapped:
             frame, done = env.reset(), False
         else:
@@ -75,6 +79,7 @@ def main():
             frame = env.reset()
         pygame.display.flip()
         clock.tick(TICKS_PER_SECOND)
+    pygame.quit()
 
 
 if __name__ == "__main__":
