@@ -183,3 +183,17 @@ clear view was in memory, they got lost as often as the model with 4 frames.
 **What does a 95% interval of [-3.1, +1.4] tell you?**
 The true difference could be a small loss or a small gain, so there is no proof of either. It
 does make a big gain very unlikely.
+
+## Step 5.1: the live game
+
+**Why measure both smooth movement and right place?**
+They catch different failures. A model can move correctly but be lost, and one score alone
+would hide that.
+
+**How do you know the smooth movement score works?**
+I tested it where the answer is known. Real frames score 97%, opposite keys 12%, and pictures
+from random places 1%.
+
+**How did you reach 20 steps per second?**
+The model uses only 3 sampling steps per picture and is compiled. Without compiling, the loop
+ran at 17 to 19 steps per second.

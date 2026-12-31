@@ -106,4 +106,4 @@ LOG.md
 - Every model must first overfit 1,000 samples on the laptop before scaling
 - One change per experiment; fix seeds; save images/GIFs constantly
 
-Current phase: Week 11-13, step 5.1: live play. The memory experiment is done: longer memory did not help (results/memory). Next: play_neural.py, real game and AI game side by side
+Current phase: Week 11-13, step 5.1 done: play_neural.py runs at 20 steps per second, but the AI still loses its place. Next: step 4.4, the logic tests
