@@ -168,3 +168,18 @@ pictures, so the model stays small and fast.
 **Why do the new inputs start with zero effect?**
 So they cannot disturb what the model already knows. It starts with the same output as the
 trained model and learns to use the new inputs gradually.
+
+## Memory experiment: results
+
+**Longer memory did not help. Why is that still a useful result?**
+Part A only showed that getting lost goes together with ambiguous frames. The experiment
+tested the cause directly, and the obvious fix failed. The success rule was written before
+training, so I could not pick a flattering score afterwards.
+
+**How do you know the memory models did not just get lost before they could use their memory?**
+I restarted them from 2,000 real points with their real past frames and actions. Even when a
+clear view was in memory, they got lost as often as the model with 4 frames.
+
+**What does a 95% interval of [-3.1, +1.4] tell you?**
+The true difference could be a small loss or a small gain, so there is no proof of either. It
+does make a big gain very unlikely.

@@ -106,4 +106,4 @@ LOG.md
 - Every model must first overfit 1,000 samples on the laptop before scaling
 - One change per experiment; fix seeds; save images/GIFs constantly
 
-Current phase: Week 14-18: memory experiment. Missing memory plays a part in getting lost (results/memory). Next: train memory_frames and memory_actions (scripts/train_overnight.sh), then compare them with the context-noise model
+Current phase: Week 11-13, step 5.1: live play. The memory experiment is done: longer memory did not help (results/memory). Next: play_neural.py, real game and AI game side by side

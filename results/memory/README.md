@@ -57,3 +57,54 @@ After 10,000 steps from scratch on 1,000 samples, their error is 12.5x (`memory_
   part A (28 for the context-noise model).
 - Play-time context noise is 0.1 for all of them, with 3 sampling steps. Nothing is tuned on the
   drift episodes.
+
+### Results: longer memory did not help
+
+Neither model passed the rule above. Both reached 150,000 steps.
+`python -m eval.metrics` and `python -m eval.restarts` make the numbers.
+
+100 drift episodes, 500 frames, averages:
+
+| | PSNR (dB) | LPIPS | Valid view | Right place | First lost (median frame) |
+|---|---|---|---|---|---|
+| baseline | 15.1 | 0.443 | 49.2% | 11.6% | 28.5 |
+| diffusion | 14.8 | 0.442 | 84.8% | 12.1% | 26 |
+| extra training | 14.9 | 0.442 | 86.2% | 10.9% | 25 |
+| context noise | 15.1 | 0.440 | 88.8% | 12.4% | 28 |
+| Model 1: `memory_frames` | 14.9 | 0.456 | 91.2% | 11.7% | 27 |
+| Model 2: `memory_actions` | 15.0 | 0.444 | 91.0% | 11.7% | 27 |
+
+| At frame | Valid: 10 | 50 | 100 | 500 | Right place: 10 | 50 | 100 | 500 |
+|---|---|---|---|---|---|---|---|---|
+| baseline | 92% | 53% | 56% | 44% | 85% | 32% | 18% | 0% |
+| diffusion | 90% | 84% | 85% | 81% | 84% | 29% | 13% | 4% |
+| extra training | 92% | 88% | 83% | 87% | 84% | 25% | 19% | 4% |
+| context noise | 92% | 87% | 87% | 89% | 85% | 29% | 20% | 5% |
+| Model 1 | 92% | 96% | 92% | 91% | 82% | 26% | 18% | 4% |
+| Model 2 | 92% | 91% | 92% | 92% | 84% | 26% | 13% | 2% |
+
+| Difference [95% interval] | Right place (points) | Valid view (points) |
+|---|---|---|
+| Model 1 - context noise | -0.7 [-3.1, +1.4] | +2.3 [-0.2, +4.7] |
+| Model 2 - context noise | -0.7 [-3.1, +1.6] | +2.1 [-0.1, +4.4] |
+| Model 2 - Model 1 | 0.0 [-1.6, +1.7] | -0.2 [-2.1, +2.0] |
+
+Fresh starts from the same 2,000 real points as in part A, now with the real past frames and
+actions up to 64 steps back. In the wrong place:
+
+| | Ambiguous, after 10 frames | after 20 | Clear, after 10 | after 20 |
+|---|---|---|---|---|
+| context noise | 27.2% | 45.5% | 11.2% | 25.3% |
+| Model 1 | 27.0% | 44.1% | 10.1% | 24.6% |
+| Model 2 | 27.9% | 44.7% | 10.0% | 25.2% |
+
+For ambiguous starts after 10 frames, Model 1 differs by -0.3 points [-3.3, +2.9] and Model 2 by
++0.6 [-2.4, +3.7]. Even the 538 ambiguous starts with a clear view during the last 64 frames got
+no better (28.1%, 28.8% and 29.4%). So the memory was there but did not help to find the way.
+
+What is left: about 80% of the scored frames of both models are valid views of the wrong place, and
+9% are bad pictures. Clear starts get lost too, so small errors that add up are a problem of their
+own. One training run per model, and 50,000 steps may be too few to learn to use the new inputs.
+
+Plot of all 6 models: `all_models.png`. GIFs (real game, context noise, Model 1, Model 2; 100
+frames): `rollout_0.gif`, `rollout_5000.gif`, `rollout_12000.gif`.
