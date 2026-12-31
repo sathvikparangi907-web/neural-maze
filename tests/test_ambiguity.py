@@ -36,6 +36,14 @@ def test_moving_many_players_at_once_matches_the_game():
     truth = np.array([watch(p, actions)[1][-1] for p in poses])
     assert np.allclose(torch.stack([x, y], 1), truth[:, :2], atol=1e-6)
     assert np.allclose(angle.cos().numpy(), np.cos(truth[:, 2]), atol=1e-6)
+    # The same with a different action for every player.
+    own = rng.choice(5, size=(25, len(poses)))
+    x, y, angle = torch.tensor(poses, dtype=torch.float64).T
+    for a in torch.from_numpy(own):
+        x, y, angle = Places.move(x, y, angle, a)
+    truth = np.array([watch(p, k)[1][-1] for p, k in zip(poses, own.T)])
+    assert np.allclose(torch.stack([x, y], 1), truth[:, :2], atol=1e-6)
+    assert np.allclose(angle.cos().numpy(), np.cos(truth[:, 2]), atol=1e-6)
 
 
 def test_a_plain_wall_fits_many_places_and_a_clear_view_only_one():

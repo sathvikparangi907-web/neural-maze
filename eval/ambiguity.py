@@ -45,15 +45,19 @@ class Places:
 
     @staticmethod
     def move(x, y, angle, action):
-        """One step of the game for many players at once."""
-        if action in (LEFT, RIGHT):
+        """One step of the game for many players at once. action: one for all, or a tensor with one each."""
+        if isinstance(action, torch.Tensor):
+            angle = angle + math.radians(TURN_DEGREES) * ((action == RIGHT).int() - (action == LEFT).int())
+            size = STEP_SIZE * ((action == FORWARD).int() - (action == BACK).int())
+        elif action in (LEFT, RIGHT):
             return x, y, angle + math.radians(TURN_DEGREES) * (1 if action == RIGHT else -1)
-        if action not in (FORWARD, BACK):
+        elif action in (FORWARD, BACK):
+            size = STEP_SIZE if action == FORWARD else -STEP_SIZE
+        else:
             return x, y, angle
         solid = torch.as_tensor(~np.isin(MAZE, (FLOOR, EXIT)), device=x.device)
         hits = lambda x, y: torch.stack([solid[(y + dy).long(), (x + dx).long()]
                                          for dx in (-MARGIN, MARGIN) for dy in (-MARGIN, MARGIN)]).any(0)
-        size = STEP_SIZE if action == FORWARD else -STEP_SIZE
         new_x, new_y = x + size * angle.cos(), y + size * angle.sin()
         x = torch.where(hits(new_x, y), x, new_x)
         return x, torch.where(hits(x, new_y), y, new_y), angle
