@@ -77,7 +77,7 @@ class ViewLibrary:
             best = torch.minimum(best, d.min(1).values)
         off, cells, degrees = (torch.full_like(best, math.inf) for _ in range(3))
         for part, d in self.distances(frames):
-            c = torch.cdist(states[:, :2], self.xy[part], compute_mode="donot_use_mm_for_euclid_dist")
+            c = torch.hypot(states[:, :1] - self.xy[part, 0], states[:, 1:2] - self.xy[part, 1])  # cdist is 10x slower
             a = ((self.degrees[part] - torch.rad2deg(states[:, 2:]) + 180) % 360 - 180).abs()
             o = torch.maximum(c / NEAR_CELLS, a / NEAR_DEGREES).masked_fill(d > best[:, None] + tie, math.inf)
             o, pick = o.min(1)

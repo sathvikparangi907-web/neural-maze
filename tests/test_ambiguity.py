@@ -1,12 +1,16 @@
 import math
 
 import numpy as np
+import pytest
 import torch
 
-from eval.ambiguity import Places, first_lost
+from eval.ambiguity import Places, group_difference, with_past
+from eval.metrics import first_lost
 from eval.views import ViewLibrary, standing_points
 from game.maps import MAZE
 from game.maze_env import MazeEnv, render_fast
+from model.dataset import FrameDataset
+from sample import History
 
 
 def places(points):
@@ -56,3 +60,31 @@ def test_a_clear_frame_among_the_four_settles_it():
 def test_lost_means_staying_in_the_wrong_place():
     right = np.array([[1, 1, 0, 1, 0, 0, 0, 0, 0, 0], [1] * 10, [0] * 10], dtype=bool)
     assert first_lost(right, hold=5).tolist() == [4, -1, 0]
+
+
+@pytest.mark.parametrize("past", [0, 64])
+def test_a_fresh_start_gives_the_model_its_real_past_just_like_in_training(tiny, past):
+    long = (64, 32, 16, 8, 3, 2, 1, 0)
+    data = FrameDataset(tiny[0], "train", tiny[1], history=long, past_actions=past)
+
+    class Model:
+        history, past_actions = long, past
+
+    first, n = data.start[0], int((data.start == data.start[0]).sum()) + 4
+    frames, actions = data.frames[first : first + n][None], data.actions[first : first + n][None]
+    for t in (0, 10, 63):  # the start of the 4 newest real frames: too little history, and enough
+        seen, keys = with_past(frames, actions, np.array([0]), np.array([t]), steps=1)
+        context = torch.from_numpy(seen).permute(0, 1, 4, 2, 3).flatten(1, 2).float() / 127.5 - 1
+        keys = torch.from_numpy(keys.astype(np.int64))
+        got = History(Model(), context, keys[:, :-1]).inputs(keys[:, -1])
+        want = data.batch(np.array([t]))
+        assert torch.equal(got[0], want[0]) and torch.equal(got[1], want[1])
+
+
+def test_the_interval_draws_whole_episodes():
+    episode, group = np.repeat(np.arange(40), 5), np.tile([True, True, False, False, False], 40)
+    change = np.where(group, np.repeat([0.0, 1.0], 100), 0)  # half of the episodes change, only inside the group
+    mean, low, high = group_difference(change, episode, group)
+    assert mean == 0.5 and 0.30 < low < 0.40 and 0.60 < high < 0.70  # 40 episodes, not 80 separate points
+    assert group_difference(change, episode, ~group) == (0, 0, 0)
+    assert np.isclose(group_difference(change, episode, group, ~group)[0], 0.5)

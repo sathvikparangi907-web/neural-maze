@@ -5,9 +5,11 @@
 
 Every episode starts from 4 real frames; then the model plays 500 steps with the recorded
 actions. Scores are saved per episode in outputs/eval/<set>/ and used again next time.
+Lost = the first of at least 5 frames in a row in the wrong place, within the first 200 frames.
 """
 import argparse
 import json
+from itertools import combinations
 from pathlib import Path
 
 import h5py
@@ -21,6 +23,7 @@ from sample import rollout
 from train import load_model
 
 FRAMES, VIEW_EVERY = 500, 10
+HOLD, LOST_WITHIN = 5, 200  # every one of the first 200 frames is checked to find where a model gets lost
 SCORES = {"psnr": "PSNR (dB)", "lpips": "LPIPS", "valid": "Valid view (%)", "right": "Right place (%)"}
 
 
@@ -57,13 +60,24 @@ def load_lpips(device="cuda"):
     return lambda a, b: net(a, b).flatten()
 
 
+def first_lost(right, hold=HOLD):
+    """Per episode (row), the first frame of at least `hold` wrong ones in a row, or -1."""
+    wrong = np.lib.stride_tricks.sliding_window_view(~right, hold, axis=1).all(-1)
+    return np.where(wrong.any(1), wrong.argmax(1), -1)
+
+
+def typical_lost(lost):
+    """The median frame number (counting from 1); an episode that is never lost counts as very late."""
+    return np.median(np.where(lost < 0, np.inf, lost + 1))
+
+
 @torch.no_grad()
 def evaluate(model, frames, actions, states, library, lpips, device="cuda"):
-    """Per episode: psnr and lpips for every frame, and the view scores for every 10th frame."""
+    """Per episode: psnr and lpips for every frame, the view scores for every 10th, and where it got lost."""
     torch.manual_seed(0)
     context = torch.cat([to_model(frames[:, i], device) for i in range(CONTEXT)], 1)
     keys = torch.from_numpy(actions[:, :-1].astype(np.int64)).to(device)
-    psnr, similar, kept = [], [], []
+    psnr, similar, kept, numbers = [], [], [], []
     with torch.autocast(device, dtype=torch.bfloat16):
         for t, guess in enumerate(rollout(model, context, keys[:, : CONTEXT - 1], keys[:, CONTEXT - 1 :])):
             guess = ((guess.clamp(-1, 1) + 1) * 127.5).round()  # score what the player would see
@@ -71,11 +85,17 @@ def evaluate(model, frames, actions, states, library, lpips, device="cuda"):
             error = ((guess / 127.5 - 1 - real) ** 2).mean((1, 2, 3)).float() / 4  # /4: pixels on [0, 1]
             psnr.append(-10 * error.clamp(min=1e-6).log10())  # at most 60 dB, or one perfect frame would be infinite
             similar.append(lpips(guess / 127.5 - 1, real).float())
-            if (t + 1) % VIEW_EVERY == 0:
+            if t < LOST_WITHIN or (t + 1) % VIEW_EVERY == 0:
+                numbers.append(t + 1)
                 kept.append((guess.byte().permute(0, 2, 3, 1).cpu().numpy(), states[:, CONTEXT + t]))
-    view = library.match(np.concatenate([k[0] for k in kept]), np.concatenate([k[1] for k in kept]))
+    # In parts of 500: comparing all 23,000 frames with every view at once does not fit on the GPU.
+    shown, truth = (np.concatenate(k) for k in zip(*kept))
+    view = np.concatenate([library.match(shown[i : i + 500], truth[i : i + 500]) for i in range(0, len(shown), 500)])
+    view = view.reshape(len(kept), len(frames), 3).swapaxes(0, 1)
+    numbers = np.array(numbers)
     return {"psnr": torch.stack(psnr, 1).cpu().numpy(), "lpips": torch.stack(similar, 1).cpu().numpy(),
-            "view": view.reshape(len(kept), len(frames), 3).swapaxes(0, 1)}
+            "view": view[:, numbers % VIEW_EVERY == 0],
+            "lost": first_lost(right_place(*np.moveaxis(view[:, numbers <= LOST_WITHIN, 1:], -1, 0)))}
 
 
 def score_real(shown, frames, states, library, lpips):
@@ -105,17 +125,16 @@ def difference(a, b, seed=0):
 
 
 def table(results):
-    head = ["frames 1-500", "PSNR", "@1", "@100", "@500", "LPIPS", "@100", "@500", "valid %", "distance",
-            "right place %", "@10", "@50", "@100", "@500"]
+    at = (10, 50, 100, 500)
+    head = ["frames 1-500", "PSNR", "LPIPS", "valid %", *(f"@{n}" for n in at), "right place %", *(f"@{n}" for n in at),
+            "first lost (median frame)"]
     lines = ["| " + " | ".join(head) + " |", "|---" * len(head) + "|"]
     for name, result in results.items():
-        c = {k: v.mean(0) for k, v in curves(result).items()}
-        at = lambda k, n: c[k][n // VIEW_EVERY - 1]
-        cells = [f"{c['psnr'].mean():.1f}", *(f"{c['psnr'][n - 1]:.1f}" for n in (1, 100, 500)),
-                 f"{c['lpips'].mean():.3f}", *(f"{c['lpips'][n - 1]:.3f}" for n in (100, 500)),
-                 f"{c['valid'].mean():.0f}", f"{np.median(result['view'][..., 0]):.4f}",
-                 f"{c['right'].mean():.1f}", *(f"{at('right', n):.0f}" for n in (10, 50, 100, 500))]
-        lines.append(f"| {name} | " + " | ".join(cells) + " |")
+        c, lost = {k: v.mean(0) for k, v in curves(result).items()}, typical_lost(result["lost"])
+        cells = [f"{c['psnr'].mean():.1f}", f"{c['lpips'].mean():.3f}"]
+        for k in ("valid", "right"):
+            cells += [f"{c[k].mean():.1f}", *(f"{c[k][n // VIEW_EVERY - 1]:.0f}" for n in at)]
+        lines.append(f"| {name} | " + " | ".join(cells) + f" | {f'{lost:g}' if np.isfinite(lost) else 'never'} |")
     return "\n".join(lines)
 
 
@@ -125,7 +144,7 @@ def plot(results, path, title):
     import matplotlib.pyplot as plt
 
     ink, soft, line = "#191919", "#666666", "#e7e7e7"
-    colours = iter(["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac"])
+    colours = iter(["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17"])
     style = {name: {"color": soft, "linestyle": ":" if name == "real" else "--", "linewidth": 1.5}
              if name.startswith("real") else {"color": next(colours), "linewidth": 2} for name in results}
     fig, axes = plt.subplots(2, 2, figsize=(13, 8.5), layout="constrained")
@@ -169,10 +188,12 @@ if __name__ == "__main__":
     results, library, lpips = {}, None, None
     for name, spec in jobs.items():
         # The file remembers what was scored, so a changed checkpoint or setting is never mixed up.
-        key = str([spec, args.steps, Path(spec.partition(":")[0]).stat().st_mtime]) if spec else name
+        key = str(["lost", spec, args.steps, Path(spec.partition(":")[0]).stat().st_mtime] if spec else ["lost", name])
         file = out / f"{name.replace(', ', '_').replace(' ', '_')}.npz"
         if not (file.exists() and str(np.load(file)["key"]) == key):
-            library, lpips = library or ViewLibrary(cache="data/view_library.npy"), lpips or load_lpips()
+            if not library:
+                library, lpips = ViewLibrary(cache="data/view_library.npy"), load_lpips()
+                library.views = torch.from_numpy(library.views).cuda()  # 1.7 GB; much faster than sending it every time
             if spec:
                 result = evaluate(load_for_play(spec, args.steps), frames, actions, states, library, lpips)
             else:
@@ -186,9 +207,9 @@ if __name__ == "__main__":
     plot(results, out / "drift.png", title)
     names = [n for n, spec in jobs.items() if spec]
     if len(names) > 1:
-        print(f"\ndifference from {names[-1]} (95% interval over episodes; no 0 inside = a real difference)")
-        for other in names[:-1]:
-            a, b = curves(results[names[-1]]), curves(results[other])
-            print(f"  minus {other:12s}", "  ".join(f"{k} {m:+.3f} [{lo:+.3f}, {hi:+.3f}]"
+        print("\ndifferences (95% interval over episodes; no 0 inside = a real difference)")
+        for other, name in combinations(names, 2):
+            a, b = curves(results[name]), curves(results[other])
+            print(f"  {name} minus {other}: ", "  ".join(f"{k} {m:+.3f} [{lo:+.3f}, {hi:+.3f}]"
                   for k in SCORES for m, lo, hi in [difference(a[k], b[k])]))
     print("saved", out / "drift.png")

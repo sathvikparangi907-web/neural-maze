@@ -17,14 +17,14 @@ import numpy as np
 import torch
 
 from data.drift_set import PATH as DRIFT_SET
-from eval.metrics import load_episodes, load_for_play, to_model
+from eval.metrics import LOST_WITHIN as FRAMES, first_lost, load_episodes, load_for_play, to_model
 from eval.views import DIRECTIONS, NEAR_CELLS, NEAR_DEGREES, SPACING, TIE, ViewLibrary, right_place
 from game.maps import EXIT, FLOOR, MAZE
 from game.maze_env import BACK, FORWARD, LEFT, MARGIN, RIGHT, STEP_SIZE, TURN_DEGREES
 from model.dataset import CONTEXT
 from sample import rollout
 
-HOLD, FRAMES = 5, 200
+PAST = 64  # the longest memory of any model, in steps
 RESTART_EVERY, RESTART_CHECKS = 10, (1, 5, 10, 20)  # fresh starts, and the frames where they are scored
 
 
@@ -86,22 +86,67 @@ class Places:
         return bool((fits & wrong).any()), len(cells)
 
 
-def first_lost(right, hold=HOLD):
-    """Per episode (row), the first frame of at least `hold` wrong ones in a row, or -1."""
-    wrong = np.lib.stride_tricks.sliding_window_view(~right, hold, axis=1).all(-1)
-    return np.where(wrong.any(1), wrong.argmax(1), -1)
+def with_past(frames, actions, e, t, steps):
+    """Fresh starts from the 4 real frames t .. t+3 of episodes e, with the real past before them.
+
+    Returns the last 65 real frames, and the 64 actions between them plus the next `steps`.
+    Before the start of an episode its first frame is repeated, with action "none", as in training.
+    """
+    now = (t + CONTEXT - 1)[:, None]
+    j = now + np.arange(-PAST, steps)
+    return frames[e[:, None], np.maximum(j[:, : PAST + 1], 0)], np.where(j >= 0, actions[e[:, None], np.maximum(j, 0)], 0)
 
 
 @torch.no_grad()
-def play(model, frames, actions, steps):
-    """Start from 4 real frames; returns the frames the model makes, uint8 (B, steps, 64, 64, 3)."""
+def play(model, frames, actions):
+    """Start from these real frames and the actions between them, then play the rest of the actions.
+
+    Returns the frames the model makes, uint8 (B, steps, 64, 64, 3).
+    """
     torch.manual_seed(0)
-    context = torch.cat([to_model(frames[:, i], "cuda") for i in range(CONTEXT)], 1)
-    keys = torch.from_numpy(actions[:, : CONTEXT - 1 + steps].astype(np.int64)).cuda()
+    context = torch.cat([to_model(frames[:, i], "cuda") for i in range(frames.shape[1])], 1)
+    keys, seed = torch.from_numpy(actions.astype(np.int64)).cuda(), frames.shape[1] - 1
     with torch.autocast("cuda", dtype=torch.bfloat16):
         made = [((f.clamp(-1, 1) + 1) * 127.5).round().byte().permute(0, 2, 3, 1).cpu().numpy()
-                for f in rollout(model, context, keys[:, : CONTEXT - 1], keys[:, CONTEXT - 1 :])]
+                for f in rollout(model, context, keys[:, :seed], keys[:, seed:])]
     return np.stack(made, 1)
+
+
+def start_points(episodes):
+    """Every 10th frame of the first 200, in every episode: (episode, frame)."""
+    return tuple(a.ravel() for a in np.meshgrid(np.arange(episodes), np.arange(0, FRAMES, RESTART_EVERY), indexing="ij"))
+
+
+def fresh_starts(model, real, actions):
+    """Restart the model from real frames; returns its frames after 1, 5, 10 and 20 steps, (points, 4, ...)."""
+    e, t = start_points(len(real))
+    return np.concatenate([play(model, *with_past(real, actions, e[part], t[part], max(RESTART_CHECKS)))
+                           [:, np.array(RESTART_CHECKS) - 1] for part in np.array_split(np.arange(len(e)), 8)])
+
+
+def really_ambiguous(places, real, actions, states):
+    """[i, k]: do the 4 real frames k .. k+3 of episode i fit more than one place?"""
+    out = np.zeros((len(real), FRAMES), dtype=bool)
+    for i in range(len(real)):
+        d = places.distances(real[i, : FRAMES + CONTEXT - 1])
+        for k in range(FRAMES):
+            out[i, k] = places.ambiguous(d[k : k + CONTEXT], actions[i, k : k + CONTEXT - 1], states[i, k + CONTEXT - 1])[0]
+    return out
+
+
+def group_difference(change, episode, group, other=None, seed=0):
+    """Mean change in a group of starts (minus that in another group), with a 95% interval.
+
+    Whole episodes are drawn again, because starts from one episode are alike.
+    """
+    draw = np.random.default_rng(seed).integers(episode.max() + 1, size=(10_000, episode.max() + 1))
+
+    def means(part):
+        total, count = np.bincount(episode, change * part), np.bincount(episode, part)
+        return np.append(total.sum() / count.sum(), total[draw].sum(1) / count[draw].sum(1))
+
+    x = means(group) - (0 if other is None else means(other))
+    return x[0], *np.quantile(x[1:], [0.025, 0.975])
 
 
 def interval(values, seed=0):
@@ -118,13 +163,8 @@ if __name__ == "__main__":
     model = load_for_play(args.model, args.steps)
     real, actions, states = load_episodes(DRIFT_SET)
     episodes = np.arange(len(real))
-    played = np.concatenate([real[:, :CONTEXT], play(model, real, actions, FRAMES)], 1)
-    # Fresh starts from real frames, in the middle of the episodes.
-    e, t = (a.ravel() for a in np.meshgrid(episodes, np.arange(0, FRAMES, RESTART_EVERY), indexing="ij"))
-    last = max(RESTART_CHECKS)
-    cut = lambda x, part: np.stack([x[a, b : b + CONTEXT + last] for a, b in zip(e[part], t[part])])
-    fresh = np.concatenate([play(model, cut(real, part), cut(actions, part), last)[:, np.array(RESTART_CHECKS) - 1]
-                            for part in np.array_split(np.arange(len(e)), 8)])
+    played = np.concatenate([real[:, :CONTEXT], play(model, real[:, :CONTEXT], actions[:, : CONTEXT - 1 + FRAMES])], 1)
+    (e, t), fresh = start_points(len(real)), fresh_starts(model, real, actions)
     del model
     torch.cuda.empty_cache()
 
@@ -136,12 +176,12 @@ if __name__ == "__main__":
     print(f"lost within {FRAMES} frames: {(lost >= 0).sum()} of {len(episodes)}, median frame {np.median(lost[lost >= 0]) + 1:.0f}")
 
     # [i, k]: were the 4 frames before generated frame k ambiguous, as the model saw them / in reality?
-    seen, truly = np.zeros((2, len(episodes), FRAMES), dtype=bool)
+    seen, truly = np.zeros((len(episodes), FRAMES), dtype=bool), really_ambiguous(places, real, actions, states)
     for i in episodes:
-        for out, frames, n in ((seen, played, lost[i] + 1 if lost[i] >= 0 else FRAMES), (truly, real, FRAMES)):
-            d = places.distances(frames[i, : n + CONTEXT - 1])
-            for k in range(n):
-                out[i, k] = places.ambiguous(d[k : k + CONTEXT], actions[i, k : k + CONTEXT - 1], states[i, k + CONTEXT - 1])[0]
+        n = lost[i] + 1 if lost[i] >= 0 else FRAMES
+        d = places.distances(played[i, : n + CONTEXT - 1])
+        for k in range(n):
+            seen[i, k] = places.ambiguous(d[k : k + CONTEXT], actions[i, k : k + CONTEXT - 1], states[i, k + CONTEXT - 1])[0]
 
     who = np.flatnonzero(lost > 0)
     print(f"\n{'4 past frames ambiguous (%)':30s}{'before loss':>12s}{'earlier':>9s}   difference (95% interval)")
