@@ -106,4 +106,4 @@ LOG.md
 - Every model must first overfit 1,000 samples on the laptop before scaling
 - One change per experiment; fix seeds; save images/GIFs constantly
 
-Current phase: Week 11-13, step 4.4 done: walls, colours and the exit work, circles and U-turns do not, so the MVP is not met yet. Next: train Model 2 on its own pictures
+Current phase: Week 11-13, own-pictures experiment prepared (rule in LOG.md). Next: run scripts/train_overnight.sh, then compare own_pictures with normal_more

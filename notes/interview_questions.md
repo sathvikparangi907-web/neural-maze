@@ -211,3 +211,17 @@ A model could invent a different maze but stay consistent in it. The two scores 
 **Why does a model with tiny one-step errors still get lost?**
 Each picture becomes the input for the next one, so small errors add up. In training it only
 saw real frames, so it never learned to correct its own mistakes.
+
+## Training on the model's own pictures
+
+**Why train a model on its own pictures?**
+In training it only sees real frames, but while playing it sees its own, slightly wrong ones.
+Training on them lets it practise the situation it is really used in.
+
+**Your first trial made the model worse. What did you do?**
+I checked that the inputs matched the play loop, then looked at the targets. When its pictures had
+drifted to another place, the real next frame contradicted them. Leaving those samples out removed the harm.
+
+**Why do you need a comparison run if you already have Model 2?**
+25,000 more steps could help on their own. The comparison run gets the same steps, samples and
+noise, so any difference comes from the own pictures.
