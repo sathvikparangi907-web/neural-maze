@@ -41,3 +41,22 @@ differences between the models mean nothing.
 
 `logic.png` shows the first start of every test. `python -m eval.how_lost` shows how the
 context-noise model gets lost: its error usually grows for about 5 frames before it is lost.
+
+## Circle and U-turn with 100 starts
+
+20 starts turned out to be too few, so these two tests now use 100 (the table above is the first
+run with 20). `python -m eval.logic_tests ... --tests circle u-turn`
+
+| | Real game | Context noise | Model 2 |
+|---|---|---|---|
+| circle: right place at the end | 99 | 6 | 6 |
+| second circle: matches the real game | 100% | 7% | 7% |
+| second circle: matches its own first circle | 99% | 20% | 18% |
+| U-turn: right place after walking back | 99 | 23 | 17 |
+| U-turn: right place after turning round again | 100 | 2 | 1 |
+| second round: matches the real game | 100% | 5% | 5% |
+| second round: matches its own first round | 99% | 20% | 20% |
+| 30 s: valid pictures | 99% | 91% | 91% |
+| 30 s: runs that were never broken for 1 s | 100 | 52 | 56 |
+
+No difference between the two models is clear of 0.

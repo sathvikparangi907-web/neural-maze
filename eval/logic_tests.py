@@ -1,4 +1,5 @@
-"""Does the AI game obey the rules of the maze? Five tests, 20 start positions each.
+"""Does the AI game obey the rules of the maze? Five tests, from 20 start positions
+(circle and u-turn: 100).
 
     python -m eval.logic_tests "context noise=checkpoints/edm_noise/last.pt:0.1" ...
 
@@ -7,6 +8,7 @@ wall:   walk into a wall, keep pushing for 30 steps, then walk back 10.
 colour: look at a wall, turn 90 degrees away and back.       exit: walk into the exit.
 
 The keys are fixed in advance and the same for every model, which starts from 4 real frames.
+With two models, the difference (second minus first) is shown with its 95% range over the starts.
 For circle and u-turn the second round is scored twice: against the real game, and against the
 AI's own pictures of the first round. The starts were chosen without looking at any model.
 """
@@ -20,7 +22,7 @@ import numpy as np
 import torch
 
 from eval.ambiguity import Places, play
-from eval.metrics import load_for_play
+from eval.metrics import difference, load_for_play
 from eval.smooth import SMOOTH, smooth
 from eval.views import NEAR_CELLS, NEAR_DEGREES, VALID, ViewLibrary, right_place, standing_points
 from game.maps import COLOURS, EXIT, MAZE
@@ -28,11 +30,11 @@ from game.maze_env import BACK, FORWARD, LEFT, NONE, RIGHT, TURNS_PER_CIRCLE, Ma
 from model.dataset import CONTEXT
 from play_neural import looks_like_exit
 
-STARTS = 20
+STARTS, MORE_STARTS = 20, 100    # more for circle and u-turn, where nearly every start fails
 LAP, HALF, QUARTER = TURNS_PER_CIRCLE, TURNS_PER_CIRCLE // 2, TURNS_PER_CIRCLE // 4
 WALK = 20                       # steps: 2.4 cells
 LOOP = 2 * (WALK + HALF)        # there and back again, facing the same way as at the start
-EVERY = 5                       # every 5th picture is scored
+EVERY = 5                       # circle and u-turn: only every 5th picture is kept and scored
 LATE = 5                        # steps the exit may come too early or too late
 SECOND = 20                     # steps in one second
 
@@ -40,9 +42,10 @@ SECOND = 20                     # steps in one second
 class Case(NamedTuple):
     poses: list
     keys: np.ndarray            # (starts, steps)
-    frames: np.ndarray          # of the real game: (starts, steps + 1, 64, 64, 3)
+    frames: np.ndarray          # of the real game: (starts, kept steps + 1, 64, 64, 3), the first one included
     states: np.ndarray          # its x, y, angle
     when: np.ndarray            # the step where the wall or the exit is reached
+    every: int                  # which steps are kept
 
 
 def watch(pose, keys):
@@ -54,8 +57,8 @@ def watch(pose, keys):
     return np.stack(frames), np.array(states)
 
 
-def build(rng, angle, script):
-    """Try random positions until 20 fit. script(pose, i) returns the keys and `when`, or None if it does not fit."""
+def build(rng, angle, script, starts=STARTS, every=1):
+    """Try random positions until enough fit. script(pose, i) returns the keys and `when`, or None if it does not fit."""
     points = [p for p in standing_points() if MAZE[int(p[1]), int(p[0])] != EXIT]
     poses, keys, when = [], [], []
     for k in rng.permutation(len(points)):
@@ -64,12 +67,12 @@ def build(rng, angle, script):
             poses.append(pose)
             keys.append(found[0])
             when.append(found[1])
-        if len(poses) == STARTS:
+        if len(poses) == starts:
             break
     longest = max(map(len, keys))
     keys = np.array([k + [NONE] * (longest - len(k)) for k in keys])
-    frames, states = zip(*(watch(p, k) for p, k in zip(poses, keys)))
-    return Case(poses, keys, np.stack(frames), np.stack(states), np.array(when))
+    frames, states = zip(*([x[::every] for x in watch(p, k)] for p, k in zip(poses, keys)))
+    return Case(poses, keys, np.stack(frames), np.stack(states), np.array(when), every)
 
 
 any_angle = lambda rng, x, y: rng.uniform(0, 2 * math.pi)
@@ -89,18 +92,28 @@ def steps_until(pose, happened, most=25):
     return None
 
 
+def near_exit(frames):
+    return any(looks_like_exit(f) for f in frames)  # in front of it the view is pink too
+
+
 def circle(rng):
-    return build(rng, any_angle, lambda pose, i: ([side(i)] * 2 * LAP, 0))
+    def script(pose, i):
+        return None if near_exit(watch(pose, [RIGHT] * LAP)[0]) else ([side(i)] * 2 * LAP, 0)
+    return build(rng, any_angle, script, MORE_STARTS, EVERY)
 
 
 def u_turn(rng):
     def script(pose, i):
         states = watch(pose, [FORWARD] * WALK)[1]
-        if np.linalg.norm(states[-1, :2] - states[0, :2]) < WALK * 0.12 - 1e-6 or MAZE[int(states[-1, 1]), int(states[-1, 0])] == EXIT:
-            return None  # touched a wall, or ended in the exit
+        if np.linalg.norm(states[-1, :2] - states[0, :2]) < WALK * 0.12 - 1e-6:
+            return None  # touched a wall
         turn = [side(i)] * HALF
-        return ([FORWARD] * WALK + turn + [FORWARD] * WALK + turn) * (30 * SECOND // LOOP), 0
-    return build(rng, any_angle, script)
+        loop = [FORWARD] * WALK + turn + [FORWARD] * WALK + turn
+        frames, states = watch(pose, loop)
+        if near_exit(frames) or not np.allclose(states[-1, :2], states[0, :2]):
+            return None  # rounding can make it touch a wall on the way back only
+        return loop * (30 * SECOND // LOOP), 0
+    return build(rng, any_angle, script, MORE_STARTS, EVERY)
 
 
 def wall(rng):
@@ -170,20 +183,20 @@ def same_place(places, a, b):
 
 
 def score(places, cases, shown):
-    """shown[test]: the pictures after each key, (starts, steps, 64, 64, 3). Returns {name: one number per start}."""
+    """shown[test]: the pictures after each kept step, (starts, steps, 64, 64, 3). Returns {name: one number per start}."""
     def look(frames, states):
         """(starts, n, ...) -> right place and valid view, (starts, n)"""
-        got = np.concatenate([places.library.match(f, s) for f, s in zip(frames, states)])
+        flat, truth = frames.reshape(-1, 64, 64, 3), states.reshape(-1, 3)
+        got = np.concatenate([places.library.match(flat[i : i + 400], truth[i : i + 400]) for i in range(0, len(flat), 400)])
         d, cells, degrees = got.reshape(*frames.shape[:2], 3).transpose(2, 0, 1)
         return right_place(cells, degrees), d <= VALID
 
-    out, every = {}, lambda steps: np.arange(EVERY, steps + 1, EVERY)
+    out = {}
     for test, lap in (("circle", LAP), ("u-turn", LOOP)):
         if test not in cases:
             continue
-        case, frames, at = cases[test], shown[test], every(cases[test].keys.shape[1])
-        right, valid = look(frames[:, at - 1], case.states[:, at])
-        n = lap // EVERY
+        frames, n = shown[test], lap // EVERY  # n pictures in each round
+        right, valid = look(frames, cases[test].states[:, 1:])
         out[f"{test}: back at the start after 1 round"] = right[:, n - 1]
         if test == "u-turn":
             out["u-turn: turned round"], out["u-turn: walked back"] = right[:, (WALK + HALF) // EVERY - 1], right[:, (2 * WALK + HALF) // EVERY - 1]
@@ -193,8 +206,9 @@ def score(places, cases, shown):
             out["30 s: right place"] = right.mean(1)
         out[f"{test}: round 1 like the real game"] = right[:, :n].mean(1)
         out[f"{test}: round 2 like the real game"] = right[:, n : 2 * n].mean(1)
-        out[f"{test}: round 2 like its own round 1"] = np.stack(
-            [same_place(places, f[at[:n] - 1], f[at[n : 2 * n] - 1]) for f in frames]).mean(1)
+        first, second = (frames[:, a : a + n].reshape(-1, 64, 64, 3) for a in (0, n))
+        same = [same_place(places, first[i : i + 48], second[i : i + 48]) for i in range(0, len(first), 48)]
+        out[f"{test}: round 2 like its own round 1"] = np.concatenate(same).reshape(len(frames), n).mean(1)
 
     if "wall" in cases:
         case, frames, rows = cases["wall"], shown["wall"], np.arange(STARTS)
@@ -222,7 +236,7 @@ def score(places, cases, shown):
 
 def cell(name, values):
     if values.dtype == bool:
-        return str(int(values.sum()))
+        return f"{values.sum()}/{len(values)}"
     return f"{100 * values.mean():.0f}%"
 
 
@@ -242,7 +256,7 @@ def picture(cases, shown, path):
         for step in steps:
             pen.text((x, 18), f"step {step}", "black")
             for row, frames in enumerate(shown.values()):
-                sheet.paste(Image.fromarray(frames[test][0, step - 1]).resize((big - 2, big - 2), Image.NEAREST), (x, top + row * big))
+                sheet.paste(Image.fromarray(frames[test][0, step // cases[test].every - 1]).resize((big - 2, big - 2), Image.NEAREST), (x, top + row * big))
             x += big
         x += 14
     for row, name in enumerate(shown):
@@ -262,16 +276,15 @@ if __name__ == "__main__":
     tag = "" if len(cases) == len(TESTS) else "_" + "_".join(cases)
 
     shown = {"real game": {t: c.frames[:, 1:] for t, c in cases.items()},
-             "frozen picture": {t: np.repeat(c.frames[:, :1], c.keys.shape[1], 1) for t, c in cases.items()}}
+             "frozen picture": {t: np.repeat(c.frames[:, :1], c.frames.shape[1] - 1, 1) for t, c in cases.items()}}
     for name, spec in (m.split("=", 1) for m in args.models):
         file = out / f"{name.replace(' ', '_')}{tag}.npz"  # playing takes a while, so the pictures are kept
         keys = b"".join(c.keys.tobytes() + np.array(c.poses).tobytes() for c in cases.values())
         key = str([spec, args.steps, Path(spec.partition(":")[0]).stat().st_mtime, zlib.crc32(keys)])
         if not (file.exists() and str(np.load(file)["key"]) == key):
             model = load_for_play(spec, args.steps)
-            still = np.zeros((STARTS, CONTEXT - 1), dtype=int)
-            made = {t: play(model, np.repeat(c.frames[:, :1], CONTEXT, 1), np.concatenate([still, c.keys], 1))
-                    for t, c in cases.items()}
+            made = {t: play(model, np.repeat(c.frames[:, :1], CONTEXT, 1), np.pad(c.keys, ((0, 0), (CONTEXT - 1, 0))))
+                    [:, c.every - 1 :: c.every] for t, c in cases.items()}  # the 3 keys before the start: none
             np.savez(file, key=key, **made)
             print("played", name, flush=True)
             del model
@@ -287,7 +300,12 @@ if __name__ == "__main__":
         results[name] = score(places, cases, pictures)
         print("scored", name, flush=True)
     np.savez(out / f"scores{tag}.npz", **{f"{n}|{k}": v for n, r in results.items() for k, v in r.items()})
-    lines = [f"| {STARTS} starts | " + " | ".join(results) + " |", "|---" * (len(results) + 1) + "|"]
+    lines = ["| | " + " | ".join(results) + " |", "|---" * (len(results) + 1) + "|"]
     lines += [f"| {k} | " + " | ".join(cell(k, r[k]) for r in results.values()) + " |" for k in results["real game"]]
     (out / f"table{tag}.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
+    if len(args.models) == 2:
+        first, second = list(results)[-2:]
+        print(f"\n{second} minus {first}, in points [95% range over the starts]")
+        for k, a in results[first].items():
+            print("  {}: {:+.1f} [{:+.1f}, {:+.1f}]".format(k, *(100 * np.array(difference(results[second][k][:, None] * 1.0, a[:, None] * 1.0)))))

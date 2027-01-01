@@ -4,7 +4,7 @@ import numpy as np
 import pytest
 
 from eval.ambiguity import Places
-from eval.logic_tests import (LAP, LOOP, STARTS, TESTS, WALK, broken_stretch, centre_colour, exit_step, same_place)
+from eval.logic_tests import (EVERY, LAP, LOOP, MORE_STARTS, STARTS, TESTS, WALK, broken_stretch, centre_colour, exit_step, same_place)
 from eval.views import ViewLibrary, standing_points
 from game.maps import EXIT, MAZE
 from game.maze_env import BACK, FORWARD, LEFT, RIGHT, MazeEnv
@@ -16,25 +16,27 @@ def cases():
     return {name: make(np.random.default_rng(0)) for name, make in TESTS.items()}
 
 
-def test_every_test_has_20_different_starts(cases):
-    for case in cases.values():
-        assert len(case.poses) == STARTS and len({p[:2] for p in case.poses}) == STARTS
-        assert case.keys.shape[0] == STARTS and case.frames.shape[:2] == (STARTS, case.keys.shape[1] + 1)
+def test_every_test_has_enough_different_starts(cases):
+    for name, case in cases.items():
+        starts, every = (MORE_STARTS, EVERY) if name in ("circle", "u-turn") else (STARTS, 1)
+        assert len({p[:2] for p in case.poses}) == len(case.poses) == len(case.keys) == starts and case.every == every
+        assert case.frames.shape[:2] == case.states.shape[:2] == (starts, case.keys.shape[1] // every + 1)
 
 
 def test_the_circle_comes_back_to_the_same_view(cases):
     frames, keys = cases["circle"].frames, cases["circle"].keys
-    assert (frames[:, 0] == frames[:, LAP]).all() and (frames[:, 5 : LAP] == frames[:, LAP + 5 : 2 * LAP]).all()
+    lap = LAP // EVERY
+    assert frames.shape[1] == 2 * lap + 1 and (frames[:, : lap + 1] == frames[:, lap:]).all()
     assert {LEFT, RIGHT} == set(keys.ravel()) and all(len(set(k)) == 1 for k in keys)
 
 
 def test_the_u_turn_walks_away_and_back_without_touching_a_wall(cases):
     c = cases["u-turn"]
-    away = np.linalg.norm(c.states[:, WALK, :2] - c.states[:, 0, :2], axis=1)
+    away = np.linalg.norm(c.states[:, WALK // EVERY, :2] - c.states[:, 0, :2], axis=1)
     assert np.allclose(away, WALK * 0.12) and c.keys.shape[1] == 600
-    for step in (LOOP - 40, LOOP, 2 * LOOP):
-        assert np.allclose(c.states[:, step, :2], c.states[:, 0, :2])
-    assert np.abs(c.frames[:, 0].astype(int) - c.frames[:, LOOP]).mean() < 1  # 1e-16 can move one edge by a pixel
+    for step in (LOOP - 40, LOOP, 2 * LOOP, 5 * LOOP):
+        assert np.allclose(c.states[:, step // EVERY, :2], c.states[:, 0, :2])
+    assert np.abs(c.frames[:, 0].astype(int) - c.frames[:, LOOP // EVERY]).mean() < 1  # 1e-16 can move one edge by a pixel
 
 
 def test_the_wall_stops_the_player_until_it_walks_back(cases):
