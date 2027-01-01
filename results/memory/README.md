@@ -108,3 +108,34 @@ own. One training run per model, and 50,000 steps may be too few to learn to use
 
 Plot of all 6 models: `all_models.png`. GIFs (real game, context noise, Model 1, Model 2; 100
 frames): `rollout_0.gif`, `rollout_5000.gif`, `rollout_12000.gif`.
+
+## Part C: do Models 1 and 2 use their longer memory?
+
+Hardly at all. From 1,300 real points (498 ambiguous, 802 clear) with 64 real steps before them,
+only the older frames or the older keys (everything before the 4 newest frames and the 3 keys
+between them) were replaced with those of another episode. The random numbers stay the same, so
+any change comes from the swap. `python -m eval.memory_use`
+
+Mean change of the next picture, per pixel, on a scale of 0-255:
+
+| Replaced | Model 1, ambiguous | Model 1, clear | Model 2, ambiguous | Model 2, clear |
+|---|---|---|---|---|
+| older frames | 0.13 | 0.10 | 0.12 | 0.09 |
+| older keys | - | - | 0.09 | 0.09 |
+| both | - | - | 0.14 | 0.12 |
+| *to compare:* only other random numbers | 0.67 | 0.88 | 0.65 | 0.86 |
+| *to compare:* the key pressed now | 3.46 | 6.99 | 3.48 | 7.02 |
+| *to compare:* the 4 newest frames | 58.74 | 51.79 | 58.75 | 51.78 |
+
+In the wrong place after 10 steps (change in points [95% interval]):
+
+| Replaced | Model 1, ambiguous | Model 1, clear | Model 2, ambiguous | Model 2, clear |
+|---|---|---|---|---|
+| nothing | 24.9% | 10.0% | 25.5% | 9.1% |
+| older frames | +1.0 [-1.0, +3.1] | +0.2 [-0.5, +1.0] | +1.6 [+0.2, +3.3] | +0.2 [-0.4, +1.0] |
+| older keys | - | - | -0.6 [-2.0, +0.8] | 0.0 [-0.4, +0.4] |
+| both | - | - | +1.0 [-0.8, +2.9] | +0.5 [-0.4, +1.4] |
+
+Only one of the 8 changes is clear of 0, and it is small. A likely reason: in training the newest
+frames are always real, so they almost always say enough, and there is little to gain from looking
+further back.

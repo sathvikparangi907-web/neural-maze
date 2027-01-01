@@ -102,17 +102,17 @@ def with_past(frames, actions, e, t, steps):
 
 
 @torch.no_grad()
-def play(model, frames, actions):
+def play(model, frames, actions, seed=0):
     """Start from these real frames and the actions between them, then play the rest of the actions.
 
     Returns the frames the model makes, uint8 (B, steps, 64, 64, 3).
     """
-    torch.manual_seed(0)
+    torch.manual_seed(seed)
     context = torch.cat([to_model(frames[:, i], "cuda") for i in range(frames.shape[1])], 1)
-    keys, seed = torch.from_numpy(actions.astype(np.int64)).cuda(), frames.shape[1] - 1
+    keys, given = torch.from_numpy(actions.astype(np.int64)).cuda(), frames.shape[1] - 1
     with torch.autocast("cuda", dtype=torch.bfloat16):
         made = [((f.clamp(-1, 1) + 1) * 127.5).round().byte().permute(0, 2, 3, 1).cpu().numpy()
-                for f in rollout(model, context, keys[:, :seed], keys[:, seed:])]
+                for f in rollout(model, context, keys[:, :given], keys[:, given:])]
     return np.stack(made, 1)
 
 
