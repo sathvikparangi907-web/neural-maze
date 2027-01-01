@@ -197,3 +197,17 @@ from random places 1%.
 **How did you reach 20 steps per second?**
 The model uses only 3 sampling steps per picture and is compiled. Without compiling, the loop
 ran at 17 to 19 steps per second.
+
+## Step 4.4: memory check and logic tests
+
+**How did you check whether a model uses its memory?**
+I replaced only the old frames or keys and kept the random numbers the same. The picture
+changed less than it does from randomness alone, so the memory was mostly ignored.
+
+**Why score against both the real game and the AI's own pictures?**
+A model could invent a different maze but stay consistent in it. The two scores separate
+"wrong but consistent" from "not consistent at all". Mine was mostly the second.
+
+**Why does a model with tiny one-step errors still get lost?**
+Each picture becomes the input for the next one, so small errors add up. In training it only
+saw real frames, so it never learned to correct its own mistakes.
