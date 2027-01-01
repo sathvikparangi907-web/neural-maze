@@ -7,6 +7,7 @@ import pytest
 import torch
 
 SCRIPT = Path(__file__).parent.parent / "scripts/train_overnight.sh"
+RUNS = ("memory_frames", "memory_actions", "own_pictures", "normal_more")
 FAKE_TRAIN = """
 import sys, torch, yaml
 from pathlib import Path
@@ -27,7 +28,7 @@ def repo(tmp_path):
         (tmp_path / folder).mkdir()
     shutil.copy(SCRIPT, tmp_path / "scripts")
     (tmp_path / "train.py").write_text(FAKE_TRAIN)
-    for name in ("memory_frames", "memory_actions"):
+    for name in RUNS:
         (tmp_path / f"configs/{name}.yaml").write_text(f"name: {name}\nsteps: 1000\nckpt_minutes: 10\n")
     machine(tmp_path)
     return tmp_path
@@ -59,6 +60,14 @@ def test_resumes_the_first_run_then_starts_the_second_and_writes_a_log(repo):
     assert code == 0 and out.index("TRAINING memory_frames resume") < out.index("TRAINING memory_actions new")
     log = (repo / "outputs/train_overnight.log").read_text()
     assert "TRAINING memory_actions new" in log and "ALL DONE" in log
+
+
+def test_after_the_memory_runs_come_the_two_new_ones(repo):
+    for name in RUNS[:2]:
+        saved(repo, name, 1000)
+    code, out = run(repo)
+    assert code == 0 and "TRAINING memory" not in out
+    assert out.index("TRAINING own_pictures new") < out.index("TRAINING normal_more new") < out.index("ALL DONE")
 
 
 def test_running_it_again_skips_finished_work(repo):
