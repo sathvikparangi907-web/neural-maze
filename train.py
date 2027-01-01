@@ -19,10 +19,11 @@ import yaml
 from torchvision.utils import make_grid, save_image
 
 from model.baseline import Baseline
-from model.dataset import HISTORY, FrameDataset
+from model.dataset import CONTEXT, HISTORY, FrameDataset
 from model.edm import EDM
 
 MODELS = {"baseline": Baseline, "edm": EDM}
+PLAY_STEPS, PLAY_NOISE = 3, 0.1  # sampling steps and context noise, as in play_neural.py
 
 
 def load_model(path, device):
@@ -49,6 +50,31 @@ def add_memory(saved, model):
     names = [name for name, _ in model.named_parameters()]
     del saved["opt"]["state"][names.index(first)]
     saved["opt"]["param_groups"][0]["params"] = list(range(len(names)))
+
+
+@torch.no_grad()
+def own_pictures(player, frames, actions, age, device, limit=float("inf")):
+    """A training batch where the newest frames of the past were made by the player itself.
+
+    frames, actions, age: from FrameDataset.read(ks, own). The player starts `own` steps back from
+    the real past and presses the recorded keys; the target stays the real next frame.
+    limit: if the newest picture is further than this from the real one (mean squared error), the
+    sample keeps its real frames. Its pictures show another place by then, so the real next frame
+    would teach the model to jump, or to mix two places.
+    Returns the same as FrameDataset.batch.
+    """
+    frames = torch.from_numpy(frames).to(device).permute(0, 1, 4, 2, 3).float() / 127.5 - 1
+    actions, age = torch.from_numpy(actions).to(device), torch.from_numpy(age).to(device)
+    back, own = torch.tensor(player.history, device=device), actions.shape[1] - player.past_actions - 1
+    real = frames.clone()
+    for n in range(own):
+        now = frames.shape[1] - 2 - own + n
+        made = player.predict(frames[:, now - back].flatten(1, 2), actions[:, n : n + player.past_actions + 1])
+        playing = age - own + n >= CONTEXT - 1  # the game starts from 4 real frames, so those stay
+        frames[:, now + 1] = torch.where(playing.view(-1, 1, 1, 1), made.float(), frames[:, now + 1])
+    close = ((frames[:, -2] - real[:, -2]) ** 2).mean((1, 2, 3)) <= limit
+    frames = torch.where(close.view(-1, 1, 1, 1, 1), frames, real)
+    return frames[:, frames.shape[1] - 2 - back].flatten(1, 2), actions[:, own:], frames[:, -1]
 
 
 @torch.no_grad()
@@ -85,6 +111,11 @@ def train(cfg, ckpt_dir, resume=False, overfit=None, device="cuda", wandb_mode="
     ema = copy.deepcopy(model).requires_grad_(False).eval()
     if cfg.get("compile"):
         model.unet.compile()  # about 1.7x faster; the first steps are slow
+    most_own = cfg.get("own_pictures", 0)  # train on up to this many of the model's own pictures
+    if most_own:  # the smoothed weights make them, with the settings used for playing
+        ema.sampling_steps, ema.play_noise = PLAY_STEPS, PLAY_NOISE
+        if cfg.get("compile"):
+            ema.unet.compile(dynamic=False)
     opt = torch.optim.AdamW(model.parameters(), lr=cfg["lr"])
     step, run_id = 0, None
     start = ckpt if resume and ckpt.exists() else cfg.get("init_from")  # fine-tuning carries on from another run
@@ -109,7 +140,10 @@ def train(cfg, ckpt_dir, resume=False, overfit=None, device="cuda", wandb_mode="
 
     def read_batch(step):
         # Samples and noise depend only on the seed and the step, so --resume changes nothing.
-        return data.read(np.random.default_rng([cfg["seed"], step]).integers(len(data), size=cfg["batch"]))
+        rng = np.random.default_rng([cfg["seed"], step])
+        ks = rng.integers(len(data), size=cfg["batch"])  # drawn first: the same samples with and without own pictures
+        normal = not most_own or rng.random() < cfg["normal_steps"]
+        return data.read(ks, 0 if normal else int(rng.integers(1, most_own + 1)))
 
     loader = ThreadPoolExecutor(1)  # reads the next batch while the GPU works on this one
     waiting = loader.submit(read_batch, step)
@@ -118,9 +152,15 @@ def train(cfg, ckpt_dir, resume=False, overfit=None, device="cuda", wandb_mode="
     try:
         while step < cfg["steps"]:
             batch, waiting = waiting.result(), loader.submit(read_batch, step + 1)
-            torch.manual_seed(cfg["seed"] * 1_000_003 + step)
+            seed = cfg["seed"] * 1_000_003 + step
             with autocast():
-                loss = model.loss(*data.to_tensors(*batch, device))
+                if len(batch) == 3:
+                    torch.manual_seed(seed + 10**12)  # other random numbers than the loss below
+                    batch = own_pictures(ema, *batch, device, cfg["own_limit"])
+                else:
+                    batch = data.to_tensors(*batch, device)
+                torch.manual_seed(seed)
+                loss = model.loss(*batch)
             opt.zero_grad()
             loss.backward()
             torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0)

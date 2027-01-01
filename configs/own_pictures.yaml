@@ -1,0 +1,20 @@
+name: own_pictures
+model: edm
+model_args: {channels: [64, 128, 256, 256], blocks: 1, cond_dim: 256, attention: [2, 3], context_noise_max: 0.7,
+             history: [64, 32, 16, 8, 3, 2, 1, 0], past_actions: 64}
+data: data/maze_500k.h5
+splits: data/splits.json
+steps: 175000
+init_from: checkpoints/memory_actions/last.pt  # carries on from step 150,000
+batch: 64
+compile: true
+lr: 2.0e-4
+seed: 0
+ema: 0.999
+log_every: 100
+val_every: 2000
+val_samples: 2048
+ckpt_minutes: 10
+own_pictures: 8     # the newest 1 to 8 past frames are the model's own pictures ...
+normal_steps: 0.25  # ... except in a quarter of the steps
+own_limit: 0.008    # pictures further than this from the real ones are not used

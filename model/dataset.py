@@ -55,9 +55,17 @@ class FrameDataset(Dataset):
     def __len__(self):
         return len(self.index)
 
-    def read(self, ks):
-        """The slow part of batch(): fetch bytes from disk. Safe to run in another thread."""
+    def read(self, ks, own=0):
+        """The slow part of batch(): fetch bytes from disk. Safe to run in another thread.
+
+        own: for train.own_pictures. Then every frame and action from `own` steps further back is
+        returned, and how many steps the newest frame is from the start of its episode.
+        """
         i, start = self.index[ks][:, None], self.start[ks][:, None]
+        if own:
+            t, j = i + np.arange(-max(self.history) - own, 2), i + np.arange(-self.past_actions - own, 1)
+            actions = np.where(j >= start, self.actions[np.maximum(j, 0)], 0).astype(np.int64)
+            return self.frames[np.maximum(t, start)], actions, (i - start)[:, 0]
         frames = self.frames[np.maximum(i - np.append(self.history, -1), start)]
         if not self.past_actions:
             return frames, self.actions[i[:, 0]].astype(np.int64)
