@@ -20,7 +20,7 @@ import torch.nn.functional as F
 
 from data.drift_set import PATH as DRIFT_SET
 from eval.ambiguity import Places
-from eval.metrics import FRAMES, curves, difference, load_episodes, load_for_play, to_model
+from eval.metrics import FRAMES, curves, difference, load_episodes, load_for_play, start_frames, to_model
 from eval.views import DIRECTIONS, SPACING, TIE, VALID, ViewLibrary
 from game.maze_env import BACK, FORWARD, LEFT, RIGHT
 from model.dataset import CONTEXT
@@ -58,9 +58,10 @@ def smooth(places, frames, actions, off_cells=OFF_CELLS, off_degrees=OFF_DEGREES
 
 
 @torch.no_grad()
-def play(model, frames, actions):
+def play(model, frames, actions, states):
     """The same play as in eval/metrics.py. Keeps the last real frame and every 10th made one."""
     torch.manual_seed(0)
+    frames = start_frames(model, frames, states)
     context = torch.cat([to_model(frames[:, i], "cuda") for i in range(CONTEXT)], 1)
     keys = torch.from_numpy(actions[:, :-1].astype(np.int64)).cuda()
     kept = [frames[:, CONTEXT - 1]]
@@ -79,7 +80,7 @@ if __name__ == "__main__":
     args = ap.parse_args()
     out = Path("outputs/eval") / args.set
     val = json.loads(Path("data/splits.json").read_text())["val"]
-    frames, actions, _ = load_episodes(DRIFT_SET) if args.set == "drift" else load_episodes("data/maze_500k.h5", val)
+    frames, actions, states = load_episodes(DRIFT_SET) if args.set == "drift" else load_episodes("data/maze_500k.h5", val)
     keys, real = actions[:, CONTEXT - 1 : -1], frames[:, CONTEXT - 1 :: EVERY]
     opposite = np.array([0, BACK, FORWARD, RIGHT, LEFT])
 
@@ -91,7 +92,7 @@ if __name__ == "__main__":
         file = out / f"pictures_{name.replace(' ', '_')}.npz"  # playing takes minutes, so the pictures are kept
         key = str([spec, args.steps, Path(spec.partition(":")[0]).stat().st_mtime])
         if not (file.exists() and str(np.load(file)["key"]) == key):
-            np.savez(file, key=key, pictures=play(load_for_play(spec, args.steps), frames, actions))
+            np.savez(file, key=key, pictures=play(load_for_play(spec, args.steps, compass=True), frames, actions, states))
             print("played", name, flush=True)
         shown[name] = np.load(file)["pictures"], keys
         names.append(name)

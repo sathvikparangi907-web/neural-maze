@@ -5,6 +5,8 @@
 
 Every episode starts from 4 real frames; then the model plays 500 steps with the recorded
 actions. Scores are saved per episode in outputs/eval/<set>/ and used again next time.
+The pictures are compared without the top rows, where some models have a compass strip. "Compass
+right": the AI's own strip shows the true direction, at most one turn (4.5 degrees) off.
 Lost = the first of at least 5 frames in a row in the wrong place, within the first 200 frames.
 """
 import argparse
@@ -18,6 +20,8 @@ import torch
 
 from data.drift_set import PATH as DRIFT_SET
 from eval.views import VALID, ViewLibrary, right_place
+from game.compass import ROWS, add_compass, read_compass
+from game.maze_env import TURN_DEGREES
 from model.dataset import CONTEXT
 from sample import rollout
 from train import load_model
@@ -42,10 +46,18 @@ def to_model(frames, device):
     return torch.from_numpy(frames).to(device).permute(0, 3, 1, 2).float() / 127.5 - 1
 
 
-def load_for_play(spec, steps):
-    """'path' or 'path:context noise level' -> model ready to play."""
+def start_frames(model, frames, states):
+    """The real frames a model starts from, with the compass strip if it was trained with one."""
+    frames = frames[:, :CONTEXT]
+    return add_compass(frames, states[:, :CONTEXT, 2]) if getattr(model, "compass", False) else frames
+
+
+def load_for_play(spec, steps, compass=False):
+    """'path' or 'path:context noise level' -> model ready to play. compass: the caller uses start_frames."""
     path, _, level = spec.partition(":")
     model = load_model(path, "cuda")
+    if model.compass and not compass:
+        raise ValueError(f"{path} needs start frames with a compass strip, which this script does not give it")
     model.sampling_steps, model.play_noise = steps, float(level or 0)  # the baseline ignores both
     return model
 
@@ -75,16 +87,21 @@ def typical_lost(lost):
 def evaluate(model, frames, actions, states, library, lpips, device="cuda"):
     """Per episode: psnr and lpips for every frame, the view scores for every 10th, and where it got lost."""
     torch.manual_seed(0)
-    context = torch.cat([to_model(frames[:, i], device) for i in range(CONTEXT)], 1)
+    given = start_frames(model, frames, states)
+    context = torch.cat([to_model(given[:, i], device) for i in range(CONTEXT)], 1)
     keys = torch.from_numpy(actions[:, :-1].astype(np.int64)).to(device)
-    psnr, similar, kept, numbers = [], [], [], []
+    psnr, similar, kept, numbers, compass = [], [], [], [], []
     with torch.autocast(device, dtype=torch.bfloat16):
         for t, guess in enumerate(rollout(model, context, keys[:, : CONTEXT - 1], keys[:, CONTEXT - 1 :])):
             guess = ((guess.clamp(-1, 1) + 1) * 127.5).round()  # score what the player would see
             real = to_model(frames[:, CONTEXT + t], device)
-            error = ((guess / 127.5 - 1 - real) ** 2).mean((1, 2, 3)).float() / 4  # /4: pixels on [0, 1]
+            if getattr(model, "compass", False):
+                off = read_compass(guess.byte().permute(0, 2, 3, 1).cpu().numpy()) - np.degrees(states[:, CONTEXT + t, 2])
+                compass.append(np.abs((off + 180) % 360 - 180))
+            maze, real = guess[:, :, ROWS:] / 127.5 - 1, real[:, :, ROWS:]
+            error = ((maze - real) ** 2).mean((1, 2, 3)).float() / 4  # /4: pixels on [0, 1]
             psnr.append(-10 * error.clamp(min=1e-6).log10())  # at most 60 dB, or one perfect frame would be infinite
-            similar.append(lpips(guess / 127.5 - 1, real).float())
+            similar.append(lpips(maze, real).float())
             if t < LOST_WITHIN or (t + 1) % VIEW_EVERY == 0:
                 numbers.append(t + 1)
                 kept.append((guess.byte().permute(0, 2, 3, 1).cpu().numpy(), states[:, CONTEXT + t]))
@@ -95,7 +112,7 @@ def evaluate(model, frames, actions, states, library, lpips, device="cuda"):
     numbers = np.array(numbers)
     return {"psnr": torch.stack(psnr, 1).cpu().numpy(), "lpips": torch.stack(similar, 1).cpu().numpy(),
             "view": view[:, numbers % VIEW_EVERY == 0],
-            "lost": first_lost(right_place(*np.moveaxis(view[:, numbers <= LOST_WITHIN, 1:], -1, 0)))}
+            "lost": first_lost(right_place(*np.moveaxis(view[:, numbers <= LOST_WITHIN, 1:], -1, 0)))} | ({"compass": np.stack(compass, 1)} if compass else {})
 
 
 def score_real(shown, frames, states, library, lpips):
@@ -135,14 +152,20 @@ def lost_difference(a, b, seed=0):
 def table(results):
     at = (10, 50, 100, 500)
     head = ["frames 1-500", "PSNR", "LPIPS", "valid %", *(f"@{n}" for n in at), "right place %", *(f"@{n}" for n in at),
-            "first lost (median frame)"]
+            "first lost (median frame)", "compass right %", *(f"@{n}" for n in at)]
     lines = ["| " + " | ".join(head) + " |", "|---" * len(head) + "|"]
     for name, result in results.items():
         c, lost = {k: v.mean(0) for k, v in curves(result).items()}, typical_lost(result["lost"])
         cells = [f"{c['psnr'].mean():.1f}", f"{c['lpips'].mean():.3f}"]
         for k in ("valid", "right"):
             cells += [f"{c[k].mean():.1f}", *(f"{c[k][n // VIEW_EVERY - 1]:.0f}" for n in at)]
-        lines.append(f"| {name} | " + " | ".join(cells) + f" | {f'{lost:g}' if np.isfinite(lost) else 'never'} |")
+        cells.append(f"{lost:g}" if np.isfinite(lost) else "never")
+        if "compass" in result:
+            good = 100.0 * (result["compass"] <= TURN_DEGREES)
+            cells += [f"{good.mean():.1f}", *(f"{good[:, n - 1].mean():.0f}" for n in at)]
+        else:
+            cells += ["-"] * 5
+        lines.append(f"| {name} | " + " | ".join(cells) + " |")
     return "\n".join(lines)
 
 
@@ -196,14 +219,14 @@ if __name__ == "__main__":
     results, library, lpips = {}, None, None
     for name, spec in jobs.items():
         # The file remembers what was scored, so a changed checkpoint or setting is never mixed up.
-        key = str(["lost", spec, args.steps, Path(spec.partition(":")[0]).stat().st_mtime] if spec else ["lost", name])
+        key = str(["maze part", spec, args.steps, Path(spec.partition(":")[0]).stat().st_mtime] if spec else ["maze part", name])
         file = out / f"{name.replace(', ', '_').replace(' ', '_')}.npz"
         if not (file.exists() and str(np.load(file)["key"]) == key):
             if not library:
                 library, lpips = ViewLibrary(cache="data/view_library.npy"), load_lpips()
                 library.views = torch.from_numpy(library.views).cuda()  # 1.7 GB; much faster than sending it every time
             if spec:
-                result = evaluate(load_for_play(spec, args.steps), frames, actions, states, library, lpips)
+                result = evaluate(load_for_play(spec, args.steps, compass=True), frames, actions, states, library, lpips)
             else:
                 result = score_real(frames if name == "real" else np.roll(frames, 1, axis=0), frames, states, library, lpips)
             np.savez(file, key=key, **result)

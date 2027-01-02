@@ -73,7 +73,7 @@ def test_the_table_and_the_plot_take_all_six_models(tmp_path):
                    "lost": np.array([4, 9, -1])}
     results = {name: one() for name in ("real", "a", "b", "c", "d", "e", "f")}
     text = table(results)
-    assert len({line.count("|") for line in text.splitlines()}) == 1 and text.splitlines()[-1].endswith("| 10 |")
+    assert len({line.count("|") for line in text.splitlines()}) == 1 and text.splitlines()[-1].endswith("| 10 | - | - | - | - | - |")
     plot(results, tmp_path / "p.png", "six")
     assert (tmp_path / "p.png").stat().st_size > 10_000
 

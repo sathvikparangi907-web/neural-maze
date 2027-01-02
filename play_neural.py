@@ -15,6 +15,7 @@ import pygame
 import torch
 
 from eval.views import standing_points
+from game.compass import ROWS, add_compass
 from game.maps import COLOURS, EXIT, MAZE
 from game.maze_env import NONE, MazeEnv, render_fast
 from game.play_real import TICKS_PER_SECOND, WINDOW, choose_action, read_keys
@@ -24,21 +25,22 @@ from sample import History
 
 MODELS = {"noise": ("context noise", "checkpoints/edm_noise/last.pt"),
           "model1": ("Model 1: 8 frames", "checkpoints/memory_frames/last.pt"),
-          "model2": ("Model 2: 8 frames + keys", "checkpoints/memory_actions/last.pt")}
+          "model2": ("Model 2: 8 frames + keys", "checkpoints/memory_actions/last.pt"),
+          "compass": ("compass strip", "checkpoints/compass/last.pt")}
 GAP, BAR = 8, 56  # pixels between the two games, and for the text below them
 PAST = 64         # the longest memory of any model, in steps
 
 
 def looks_like_exit(frame):
-    """Is at least 95% of the picture the pink of the exit?"""
-    return (np.abs(frame.astype(int) - COLOURS[EXIT]).max(-1) <= 15).mean() >= 0.95
+    """Is at least 95% of the picture, without the rows of the compass, the pink of the exit?"""
+    return (np.abs(frame[ROWS:].astype(int) - COLOURS[EXIT]).max(-1) <= 15).mean() >= 0.95
 
 
 class RealGame:
     """The real maze, with its last frames and keys: what the AI gets when you press T."""
 
-    def __init__(self):
-        self.env = MazeEnv()
+    def __init__(self, compass=False):
+        self.env = MazeEnv(compass=compass)
         self.restart()
 
     def restart(self):
@@ -75,10 +77,12 @@ class AIGame:
         self.at_exit = looks_like_exit(self.frame)
 
 
-def random_start(rng):
+def random_start(rng, compass=False):
     """4 real frames of standing still somewhere in the maze."""
     points = [(x, y) for x, y in standing_points() if MAZE[int(y), int(x)] != EXIT]
-    frame = render_fast(MAZE, *points[rng.integers(len(points))], rng.uniform(0, 2 * np.pi))
+    point, angle = points[rng.integers(len(points))], rng.uniform(0, 2 * np.pi)
+    frame = render_fast(MAZE, *point, angle)
+    frame = add_compass(frame, angle) if compass else frame
     return [frame] * CONTEXT, [NONE] * (CONTEXT - 1)
 
 
@@ -112,8 +116,9 @@ def play(model, name, ai_only=False, device="cuda"):
     screen = pygame.display.set_mode(window_size(ai_only))
     pygame.display.set_caption("Neural Maze")
     clock, rng = pygame.time.Clock(), np.random.default_rng()
-    game, ai = None if ai_only else RealGame(), AIGame(model, device)
-    first = random_start(rng) if ai_only else (game.frames, game.keys)
+    compass = getattr(model, "compass", False)  # the AI gets a real strip only in its start frames (and after R or T)
+    game, ai = None if ai_only else RealGame(compass), AIGame(model, device)
+    first = random_start(rng, compass) if ai_only else (game.frames, game.keys)
     ai.start(*first)
     held, milliseconds = set(), 0.0
     while (tapped := read_keys(held)) is not None:
@@ -121,7 +126,7 @@ def play(model, name, ai_only=False, device="cuda"):
         if restart or pygame.K_t in tapped:
             if game and (restart or game.env.at_exit):  # nothing to continue from at the exit
                 game.restart()
-            ai.start(*((game.frames, game.keys) if game else random_start(rng)))
+            ai.start(*((game.frames, game.keys) if game else random_start(rng, compass)))
         else:
             action = choose_action(held | tapped)
             if game and not game.env.at_exit:
@@ -144,10 +149,10 @@ if __name__ == "__main__":
     args = ap.parse_args()
     name, path = MODELS[args.model]
     print(f"starting {name} (about half a minute)", flush=True)
-    model = load_for_play(f"{path}:0.1", steps=3)
+    model = load_for_play(f"{path}:0.1", steps=3, compass=True)
     model.unet.compile(mode="reduce-overhead")  # without it the game misses 20 steps per second
     warm = AIGame(model)
-    warm.start(*random_start(np.random.default_rng(0)))
+    warm.start(*random_start(np.random.default_rng(0), model.compass))
     for _ in range(20):  # the first pictures are slow: the model is compiled then
         warm.step(NONE)
     play(model, name, args.ai_only)

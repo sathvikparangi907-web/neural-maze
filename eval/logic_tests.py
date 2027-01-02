@@ -22,7 +22,7 @@ import numpy as np
 import torch
 
 from eval.ambiguity import Places, play
-from eval.metrics import difference, load_for_play
+from eval.metrics import difference, load_for_play, start_frames
 from eval.smooth import SMOOTH, smooth
 from eval.views import NEAR_CELLS, NEAR_DEGREES, VALID, ViewLibrary, right_place, standing_points
 from game.maps import COLOURS, EXIT, MAZE
@@ -282,8 +282,9 @@ if __name__ == "__main__":
         keys = b"".join(c.keys.tobytes() + np.array(c.poses).tobytes() for c in cases.values())
         key = str([spec, args.steps, Path(spec.partition(":")[0]).stat().st_mtime, zlib.crc32(keys)])
         if not (file.exists() and str(np.load(file)["key"]) == key):
-            model = load_for_play(spec, args.steps)
-            made = {t: play(model, np.repeat(c.frames[:, :1], CONTEXT, 1), np.pad(c.keys, ((0, 0), (CONTEXT - 1, 0))))
+            model = load_for_play(spec, args.steps, compass=True)
+            first = lambda c: np.repeat(start_frames(model, c.frames[:, :1], c.states[:, :1]), CONTEXT, 1)
+            made = {t: play(model, first(c), np.pad(c.keys, ((0, 0), (CONTEXT - 1, 0))))
                     [:, c.every - 1 :: c.every] for t, c in cases.items()}  # the 3 keys before the start: none
             np.savez(file, key=key, **made)
             print("played", name, flush=True)
