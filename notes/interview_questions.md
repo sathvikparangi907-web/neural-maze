@@ -239,3 +239,17 @@ current model. Average scores hid that.
 **What can a compass fix, and what can't it?**
 It shows direction, which removes about a third of the confusion between places that look alike.
 It doesn't show position, so two identical corridors facing the same way still look the same.
+
+## Compass strip: before training
+
+**Why draw a compass inside the picture instead of giving the model the angle?**
+The model must run on its own output. If the game gave it the true angle while playing, it would
+no longer be a game made only by the network.
+
+**How do you make sure the compass is the only difference between the two runs?**
+Same start model, steps, samples, noise and settings; a test checks that the configs differ in one
+line. All models are scored without the strip's rows, so drawing it well earns nothing by itself.
+
+**The one-step strip accuracy was 94%. Why is that not good enough?**
+Each picture is built on the last one, so small slips add up. In the trial the compass was right
+65% of the time after 10 frames, but only 8% after 100.

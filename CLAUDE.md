@@ -106,4 +106,4 @@ LOG.md
 - Every model must first overfit 1,000 samples on the laptop before scaling
 - One change per experiment; fix seeds; save images/GIFs constantly
 
-Current phase: Week 11-13, own pictures did not pass (LOG.md). Next: compass strip in the picture, the last fix we try
+Current phase: Week 11-13, compass experiment prepared (rule in LOG.md), the last fix we try. Next: run scripts/train_overnight.sh, then compare compass with normal_more
