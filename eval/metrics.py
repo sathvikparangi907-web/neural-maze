@@ -124,6 +124,14 @@ def difference(a, b, seed=0):
     return d.mean(), *np.quantile(again, [0.025, 0.975])
 
 
+def lost_difference(a, b, seed=0):
+    """Median first lost frame of a minus that of b, with a 95% interval over the same episodes."""
+    pick = np.random.default_rng(seed).integers(len(a), size=(10_000, len(a)))
+    a, b = (np.where(x < 0, 10**6, x + 1) for x in (a, b))  # never lost = very late
+    again = np.median(a[pick], axis=1) - np.median(b[pick], axis=1)
+    return np.median(a) - np.median(b), *np.quantile(again, [0.025, 0.975])
+
+
 def table(results):
     at = (10, 50, 100, 500)
     head = ["frames 1-500", "PSNR", "LPIPS", "valid %", *(f"@{n}" for n in at), "right place %", *(f"@{n}" for n in at),
@@ -211,5 +219,6 @@ if __name__ == "__main__":
         for other, name in combinations(names, 2):
             a, b = curves(results[name]), curves(results[other])
             print(f"  {name} minus {other}: ", "  ".join(f"{k} {m:+.3f} [{lo:+.3f}, {hi:+.3f}]"
-                  for k in SCORES for m, lo, hi in [difference(a[k], b[k])]))
+                  for k in SCORES for m, lo, hi in [difference(a[k], b[k])]),
+                  "  first lost {:+g} [{:+g}, {:+g}]".format(*lost_difference(results[name]["lost"], results[other]["lost"])))
     print("saved", out / "drift.png")

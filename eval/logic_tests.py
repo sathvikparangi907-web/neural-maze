@@ -8,7 +8,7 @@ wall:   walk into a wall, keep pushing for 30 steps, then walk back 10.
 colour: look at a wall, turn 90 degrees away and back.       exit: walk into the exit.
 
 The keys are fixed in advance and the same for every model, which starts from 4 real frames.
-With two models, the difference (second minus first) is shown with its 95% range over the starts.
+With two or more models, the difference (last minus the one before) is shown with its 95% range over the starts.
 For circle and u-turn the second round is scored twice: against the real game, and against the
 AI's own pictures of the first round. The starts were chosen without looking at any model.
 """
@@ -304,7 +304,7 @@ if __name__ == "__main__":
     lines += [f"| {k} | " + " | ".join(cell(k, r[k]) for r in results.values()) + " |" for k in results["real game"]]
     (out / f"table{tag}.md").write_text("\n".join(lines) + "\n")
     print("\n".join(lines))
-    if len(args.models) == 2:
+    if len(args.models) >= 2:
         first, second = list(results)[-2:]
         print(f"\n{second} minus {first}, in points [95% range over the starts]")
         for k, a in results[first].items():

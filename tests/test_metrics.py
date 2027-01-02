@@ -76,3 +76,12 @@ def test_the_table_and_the_plot_take_all_six_models(tmp_path):
     assert len({line.count("|") for line in text.splitlines()}) == 1 and text.splitlines()[-1].endswith("| 10 |")
     plot(results, tmp_path / "p.png", "six")
     assert (tmp_path / "p.png").stat().st_size > 10_000
+
+
+def test_first_lost_difference_is_between_the_medians():
+    from eval.metrics import lost_difference
+    early, late = np.arange(20, 40), np.arange(30, 50)
+    middle, low, high = lost_difference(late, early)
+    assert middle == 10 and 0 < low <= 10 <= high
+    assert lost_difference(early, early) == (0, 0, 0)
+    assert lost_difference(np.array([5, 7, -1]), np.array([5, 7, 9]))[0] == 0  # one never lost: the median still exists
