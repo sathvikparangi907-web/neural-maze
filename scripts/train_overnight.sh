@@ -4,6 +4,7 @@
 #   2. memory_actions: the same 8 frames and the last 64 actions (50,000 steps)
 #   3. own_pictures:   memory_actions, trained on its own pictures (25,000 steps)
 #   4. normal_more:    memory_actions with normal training, to compare with (25,000 steps)
+#   5. compass:        normal_more with a compass strip in the picture (25,000 steps)
 #
 #   bash ~/neural-maze/scripts/train_overnight.sh           # train
 #   bash ~/neural-maze/scripts/train_overnight.sh --check   # only show what it would do
@@ -15,7 +16,7 @@ cd "$(dirname "$(readlink -f "$0")")/.."
 source ~/venvs/maze/bin/activate
 export TRITON_DEFAULT_FP_FUSION=1 PYTHONUNBUFFERED=1
 
-RUNS=(memory_frames memory_actions own_pictures normal_more)
+RUNS=(memory_frames memory_actions own_pictures normal_more compass)
 GPU_MB=1000       # more than this in use = another program (the desktop itself needs about 300)
 GPU_PERCENT=30
 SPARE_MB=1500     # Windows must keep this much after Ubuntu has taken all it may use

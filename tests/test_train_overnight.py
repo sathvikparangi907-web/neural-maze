@@ -7,7 +7,7 @@ import pytest
 import torch
 
 SCRIPT = Path(__file__).parent.parent / "scripts/train_overnight.sh"
-RUNS = ("memory_frames", "memory_actions", "own_pictures", "normal_more")
+RUNS = ("memory_frames", "memory_actions", "own_pictures", "normal_more", "compass")
 FAKE_TRAIN = """
 import sys, torch, yaml
 from pathlib import Path
@@ -62,12 +62,12 @@ def test_resumes_the_first_run_then_starts_the_second_and_writes_a_log(repo):
     assert "TRAINING memory_actions new" in log and "ALL DONE" in log
 
 
-def test_after_the_memory_runs_come_the_two_new_ones(repo):
+def test_after_the_memory_runs_come_the_other_ones(repo):
     for name in RUNS[:2]:
         saved(repo, name, 1000)
     code, out = run(repo)
     assert code == 0 and "TRAINING memory" not in out
-    assert out.index("TRAINING own_pictures new") < out.index("TRAINING normal_more new") < out.index("ALL DONE")
+    assert out.index("TRAINING own_pictures new") < out.index("TRAINING normal_more new") < out.index("TRAINING compass new") < out.index("ALL DONE")
 
 
 def test_running_it_again_skips_finished_work(repo):
