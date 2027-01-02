@@ -13,6 +13,7 @@ from pathlib import Path
 
 import numpy as np
 
+from game.compass import add_compass
 from game.maps import COLOURS, EXIT, FLOOR, MAZE, START, draw_map
 
 SIZE = 64
@@ -133,8 +134,8 @@ def render_fast(grid, x, y, angle):
 class MazeEnv:
     """Call frame = reset() first, then frame, done = step(action) until done."""
 
-    def __init__(self, grid=MAZE):
-        self.grid = grid
+    def __init__(self, grid=MAZE, compass=False):
+        self.grid, self.compass = grid, compass
 
     def reset(self, pose=START):
         """Start a new episode at pose = (x, y, angle in radians)."""
@@ -144,7 +145,11 @@ class MazeEnv:
         self.x, self.y, self.start_angle = x, y, angle
         self.turns = 0  # counting whole turns means a full circle gives exactly the same angle
         self.steps = 0
-        return render_fast(self.grid, self.x, self.y, self.angle)
+        return self._look()
+
+    def _look(self):
+        frame = render_fast(self.grid, self.x, self.y, self.angle)
+        return add_compass(frame, self.angle) if self.compass else frame
 
     @property
     def angle(self):
@@ -171,7 +176,7 @@ class MazeEnv:
                 self.y = new_y
         self.steps += 1
         done = self.at_exit or self.steps >= MAX_STEPS
-        return render_fast(self.grid, self.x, self.y, self.angle), done
+        return self._look(), done
 
     def _hits_wall(self, x, y):
         """Would a player at (x, y), with the margin around them, overlap a wall?"""

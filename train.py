@@ -31,6 +31,7 @@ def load_model(path, device):
     saved = torch.load(path, map_location=device, weights_only=True)
     model = MODELS[saved["config"]["model"]](**saved["config"]["model_args"]).to(device)
     model.load_state_dict(saved["ema"])
+    model.compass = saved["config"].get("compass", False)  # trained on pictures with the compass strip
     return model.eval()
 
 
@@ -101,7 +102,8 @@ def train(cfg, ckpt_dir, resume=False, overfit=None, device="cuda", wandb_mode="
     ckpt.parent.mkdir(parents=True, exist_ok=True)
 
     memory = {k: cfg["model_args"][k] for k in ("history", "past_actions") if k in cfg["model_args"]}
-    dataset = lambda split, limit=None: FrameDataset(cfg["data"], split, cfg["splits"], limit, cfg.get("cache_dir"), **memory)
+    dataset = lambda split, limit=None: FrameDataset(cfg["data"], split, cfg["splits"], limit, cfg.get("cache_dir"),
+                                                     compass=cfg.get("compass", False), **memory)
     data = dataset("train", overfit)
     val = data if overfit else dataset("val")
     pick = np.random.default_rng(0).choice(len(val), min(len(val), cfg["val_samples"]), replace=False)

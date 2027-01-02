@@ -14,6 +14,8 @@ import numpy as np
 import torch
 from torch.utils.data import Dataset
 
+from game.compass import add_compass
+
 CONTEXT = 4             # real frames every model starts from
 HISTORY = (3, 2, 1, 0)  # which past frames a model sees, in steps back from now
 ACTIONS = ["none", "forward", "back", "left", "right"]
@@ -38,10 +40,12 @@ def open_frames(h5_path, cache_dir=None):
 
 class FrameDataset(Dataset):
     def __init__(self, path, split, splits="data/splits.json", limit=None, cache_dir=None,
-                 history=HISTORY, past_actions=0):
+                 history=HISTORY, past_actions=0, compass=False):
+        """compass: draw the strip of game/compass.py on every frame, from the recorded angles."""
         self.history, self.past_actions = np.array(history), past_actions
         with h5py.File(path) as f:
             starts, self.actions = f["episode_starts"][:], f["actions"][:]
+            self.angles = f["state"][:, 2] if compass else None
         ends = np.append(starts[1:], len(self.actions))
         splits = json.loads(Path(splits).read_text())
         if sorted(sum(splits.values(), [])) != list(range(len(starts))):
@@ -55,6 +59,9 @@ class FrameDataset(Dataset):
     def __len__(self):
         return len(self.index)
 
+    def look(self, i):
+        return self.frames[i] if self.angles is None else add_compass(self.frames[i], self.angles[i])
+
     def read(self, ks, own=0):
         """The slow part of batch(): fetch bytes from disk. Safe to run in another thread.
 
@@ -65,8 +72,8 @@ class FrameDataset(Dataset):
         if own:
             t, j = i + np.arange(-max(self.history) - own, 2), i + np.arange(-self.past_actions - own, 1)
             actions = np.where(j >= start, self.actions[np.maximum(j, 0)], 0).astype(np.int64)
-            return self.frames[np.maximum(t, start)], actions, (i - start)[:, 0]
-        frames = self.frames[np.maximum(i - np.append(self.history, -1), start)]
+            return self.look(np.maximum(t, start)), actions, (i - start)[:, 0]
+        frames = self.look(np.maximum(i - np.append(self.history, -1), start))
         if not self.past_actions:
             return frames, self.actions[i[:, 0]].astype(np.int64)
         j = i + np.arange(-self.past_actions, 1)
