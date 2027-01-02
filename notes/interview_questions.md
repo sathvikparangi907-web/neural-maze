@@ -225,3 +225,17 @@ drifted to another place, the real next frame contradicted them. Leaving those s
 **Why do you need a comparison run if you already have Model 2?**
 25,000 more steps could help on their own. The comparison run gets the same steps, samples and
 noise, so any difference comes from the own pictures.
+
+## Own pictures: the result
+
+**Your model scored higher. Why do you say it failed?**
+The rule, written before training, needed the whole 95% range above 0. It was -0.6 to +3.5, so
+the gain could be chance.
+
+**It was smoother, so why not use it in the game?**
+I tested the game's rules too. It reached the exit in only 8 of 20 walks, against 19 for the
+current model. Average scores hid that.
+
+**What can a compass fix, and what can't it?**
+It shows direction, which removes about a third of the confusion between places that look alike.
+It doesn't show position, so two identical corridors facing the same way still look the same.
